@@ -387,3 +387,75 @@ INSERT INTO permissions(code,description) VALUES
 ON CONFLICT (code) DO NOTHING;
 
 COMMIT;
+
+
+-- Harden the posted-header guard: only the status transition performed by the
+-- reversal routine is permitted; all other posted header fields stay immutable.
+CREATE OR REPLACE FUNCTION musawu_guard_posted_journal()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status IN ('POSTED','REVERSED') THEN
+    IF TG_OP = 'DELETE' THEN
+      RAISE EXCEPTION 'Posted journals cannot be deleted';
+    END IF;
+    IF OLD.status <> 'POSTED' OR NEW.status <> 'REVERSED'
+       OR (to_jsonb(NEW) - 'status') IS DISTINCT FROM (to_jsonb(OLD) - 'status') THEN
+      RAISE EXCEPTION 'Posted journals are immutable; use the controlled reversal routine';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- Create a balanced opposite journal in an open period, post it, then mark
+-- the source journal reversed. The source journal and its lines remain intact.
+CREATE OR REPLACE FUNCTION musawu_reverse_journal(
+  p_facility_id uuid,
+  p_journal_id uuid,
+  p_actor_id uuid,
+  p_reversal_number text,
+  p_reversal_date date
+) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE
+  v_original journal_entries%ROWTYPE;
+  v_reversal_id uuid;
+BEGIN
+  SELECT * INTO v_original
+    FROM journal_entries
+   WHERE facility_id=p_facility_id AND id=p_journal_id
+   FOR UPDATE;
+  IF NOT FOUND OR v_original.status <> 'POSTED' THEN
+    RAISE EXCEPTION 'Only an existing posted journal can be reversed';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM journal_entries
+     WHERE facility_id=p_facility_id AND reversal_of=p_journal_id
+       AND status IN ('POSTED','REVERSED')
+  ) THEN RAISE EXCEPTION 'This journal already has a posted reversal'; END IF;
+
+  INSERT INTO journal_entries(
+    facility_id,journal_number,source_module,source_reference,description,
+    transaction_date,status,currency_code,created_by,reversal_of
+  ) VALUES (
+    p_facility_id,p_reversal_number,v_original.source_module,
+    v_original.journal_number,'Reversal: ' || v_original.description,
+    p_reversal_date,'DRAFT',v_original.currency_code,p_actor_id,p_journal_id
+  ) RETURNING id INTO v_reversal_id;
+
+  INSERT INTO journal_lines(
+    facility_id,journal_entry_id,line_number,account_id,cost_centre_id,
+    description,debit,credit,patient_id,supplier_reference
+  )
+  SELECT facility_id,v_reversal_id,line_number,account_id,cost_centre_id,
+         'Reversal: ' || COALESCE(description,''),credit,debit,patient_id,supplier_reference
+    FROM journal_lines
+   WHERE facility_id=p_facility_id AND journal_entry_id=p_journal_id
+   ORDER BY line_number;
+
+  PERFORM musawu_post_journal(p_facility_id,v_reversal_id,p_actor_id);
+
+  UPDATE journal_entries SET status='REVERSED'
+   WHERE facility_id=p_facility_id AND id=p_journal_id;
+  RETURN v_reversal_id;
+END;
+$$;
