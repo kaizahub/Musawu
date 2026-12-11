@@ -13,6 +13,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: musawu_test
+          POSTGRES_USER: musawu
+          POSTGRES_PASSWORD: musawu_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U musawu -d musawu_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_DEBUG: "true"
+      DATABASE_URL: postgres://musawu:musawu_ci_password@127.0.0.1:5432/musawu_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,20 +45,12 @@ jobs:
       - name: Check committed migrations
         working-directory: backend
         run: python manage.py makemigrations --check --dry-run
-        env:
-          DJANGO_DEBUG: "true"
-      - name: Apply migrations
+      - name: Apply migrations on PostgreSQL
         working-directory: backend
-        run: python manage.py migrate
-        env:
-          DJANGO_DEBUG: "true"
+        run: python manage.py migrate --noinput
       - name: Seed roles and permissions
         working-directory: backend
         run: python manage.py seed_roles
-        env:
-          DJANGO_DEBUG: "true"
-      - name: Run tests
+      - name: Run tests on PostgreSQL
         working-directory: backend
         run: python manage.py test
-        env:
-          DJANGO_DEBUG: "true"
