@@ -6,9 +6,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1067,3 +1067,115 @@ class InsuranceSettlementListCreateView(FacilityScopedView, generics.ListCreateA
                 action="INSURANCE_CLAIM_SETTLED", resource_type="InsuranceClaimSettlement", resource_id=str(settlement.id),
                 metadata={"claim_id": str(claim.id), "amount": str(settlement.amount), "cumulative_settled": str(new_total)})
         return Response(self.get_serializer(settlement).data, status=201)
+
+
+class SupplierListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = SupplierSerializer
+    required_permissions_by_method = {"GET": "PROCUREMENT.SUPPLIER.READ", "POST": "PROCUREMENT.SUPPLIER.MANAGE"}
+    def get_queryset(self):
+        return Supplier.objects.filter(facility=self.request.facility).order_by("name")
+    def perform_create(self, serializer):
+        supplier = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="SUPPLIER_CREATED", resource_type="Supplier", resource_id=str(supplier.id))
+
+
+class PurchaseOrderListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = PurchaseOrderSerializer
+    required_permissions_by_method = {"GET": "PROCUREMENT.PO.READ", "POST": "PROCUREMENT.PO.CREATE"}
+    def get_queryset(self):
+        return PurchaseOrder.objects.filter(facility=self.request.facility).select_related("supplier").prefetch_related("lines__item").order_by("-created_at")
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        supplier = serializer.validated_data["supplier"]
+        if not supplier.active:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"supplier": "Inactive suppliers cannot receive new purchase orders."})
+        with transaction.atomic():
+            order = serializer.save(facility=request.facility, created_by=request.user)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="PURCHASE_ORDER_CREATED", resource_type="PurchaseOrder", resource_id=str(order.id))
+        return Response(self.get_serializer(order).data, status=201)
+
+
+class ApprovePurchaseOrderView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "PROCUREMENT.PO.APPROVE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            order = PurchaseOrder.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not order: raise NotFound()
+            if order.status != PurchaseOrder.Status.DRAFT:
+                raise ValidationError("Only draft purchase orders can be approved.")
+            if not order.lines.exists():
+                raise ValidationError("A purchase order must contain at least one line.")
+            order.status, order.approved_by, order.approved_at = PurchaseOrder.Status.APPROVED, request.user, timezone.now()
+            order.save(update_fields=["status", "approved_by", "approved_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="PURCHASE_ORDER_APPROVED", resource_type="PurchaseOrder", resource_id=str(order.id))
+        return Response(PurchaseOrderSerializer(order, context={"request": request}).data)
+
+
+class GoodsReceiptListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = GoodsReceiptSerializer
+    required_permissions_by_method = {"GET": "PROCUREMENT.GRN.READ", "POST": "PROCUREMENT.GRN.RECEIVE"}
+    def get_queryset(self):
+        qs = GoodsReceipt.objects.filter(facility=self.request.facility).select_related("purchase_order", "location").prefetch_related("lines")
+        order = self.request.query_params.get("purchase_order")
+        return qs.filter(purchase_order_id=order).order_by("-received_at") if order else qs.order_by("-received_at")
+    def create(self, request, *args, **kwargs):
+        serializer = GoodsReceiptCreateSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            order = PurchaseOrder.objects.select_for_update().filter(facility=request.facility, pk=data["purchase_order"]).first()
+            location = StockLocation.objects.select_for_update().filter(facility=request.facility, pk=data["location"], active=True).first()
+            if not order or not location:
+                from rest_framework.exceptions import NotFound
+                raise NotFound("Purchase order or stock location not found in this facility.")
+            if order.status not in {PurchaseOrder.Status.APPROVED, PurchaseOrder.Status.PARTIALLY_RECEIVED}:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"purchase_order": "Goods can only be received against an approved, open order."})
+            receipt = GoodsReceipt.objects.create(facility=request.facility, purchase_order=order, location=location,
+                receipt_number=data["receipt_number"], supplier_delivery_reference=data.get("supplier_delivery_reference", ""),
+                received_by=request.user)
+            touched = set()
+            for line_data in data["lines"]:
+                line = PurchaseOrderLine.objects.select_for_update().select_related("item").filter(
+                    pk=line_data["purchase_order_line"], purchase_order=order).first()
+                if not line:
+                    from rest_framework.exceptions import ValidationError
+                    raise ValidationError({"lines": "Every received line must belong to the selected purchase order."})
+                qty = line_data["quantity_received"]
+                if line.quantity_received + qty > line.quantity_ordered:
+                    from rest_framework.exceptions import ValidationError
+                    raise ValidationError({"quantity_received": f"Receipt exceeds outstanding quantity for item {line.item.sku}."})
+                expiry = line_data.get("expiry_date")
+                if expiry and expiry < timezone.localdate():
+                    from rest_framework.exceptions import ValidationError
+                    raise ValidationError({"expiry_date": "Expired stock cannot be accepted into available inventory."})
+                batch_number = line_data["batch_number"]
+                batch, created = StockBatch.objects.get_or_create(
+                    facility=request.facility, item=line.item, batch_number=batch_number,
+                    defaults={"expiry_date": expiry, "unit_cost": line.unit_cost})
+                if not created and (batch.expiry_date != expiry or batch.unit_cost != line.unit_cost):
+                    from rest_framework.exceptions import ValidationError
+                    raise ValidationError({"batch_number": "Existing batch has different expiry or cost details."})
+                receipt_line = GoodsReceiptLine.objects.create(goods_receipt=receipt, purchase_order_line=line,
+                    stock_batch=batch, quantity_received=qty)
+                StockMovement.objects.create(facility=request.facility, item=line.item, batch=batch, location=location,
+                    direction=StockMovement.Direction.IN, movement_type=StockMovement.MovementType.RECEIPT,
+                    quantity=qty, unit_cost=line.unit_cost, reference_type="GoodsReceipt",
+                    reference_id=str(receipt.id), reason=f"Purchase order {order.order_number}",
+                    created_by=request.user)
+                line.quantity_received += qty
+                line.save(update_fields=["quantity_received"])
+                touched.add(line.id)
+            lines = list(order.lines.all())
+            order.status = PurchaseOrder.Status.RECEIVED if all(x.quantity_received >= x.quantity_ordered for x in lines) else PurchaseOrder.Status.PARTIALLY_RECEIVED
+            order.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="GOODS_RECEIVED", resource_type="GoodsReceipt", resource_id=str(receipt.id),
+                metadata={"purchase_order": order.order_number, "line_count": len(touched)})
+        return Response(GoodsReceiptSerializer(receipt).data, status=201)
