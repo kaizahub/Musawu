@@ -49,9 +49,8 @@ class Migration(migrations.Migration):
         ]),
         migrations.AddConstraint(model_name="ward", constraint=models.UniqueConstraint(fields=("facility","code"), name="uq_ward_facility_code")),
         migrations.AddConstraint(model_name="bed", constraint=models.UniqueConstraint(fields=("ward","bed_number"), name="uq_bed_ward_number")),
-        migrations.AddIndex(model_name="bed", index=models.Index(fields=["facility","ward","status"], name="core_bed_facility_ward_idx")),
         migrations.AddConstraint(model_name="admission", constraint=models.UniqueConstraint(fields=("facility","admission_number"), name="uq_admission_facility_number")),
         migrations.AddConstraint(model_name="admission", constraint=models.UniqueConstraint(fields=("patient",), condition=models.Q(status="ADMITTED"), name="uq_patient_one_active_admission")),
         migrations.AddConstraint(model_name="admission", constraint=models.UniqueConstraint(fields=("bed",), condition=models.Q(status="ADMITTED"), name="uq_bed_one_active_admission")),
-        migrations.AddIndex(model_name="admission", index=models.Index(fields=["facility","status","-admitted_at"], name="core_admission_facilit_1a2b3c_idx")),
     ]
+
