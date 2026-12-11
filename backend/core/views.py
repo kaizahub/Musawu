@@ -77,6 +77,24 @@ class FacilityDocumentExportView(APIView):
         return response
 
 
+from rest_framework.decorators import api_view, permission_classes
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def export_patients(request):
+    return FacilityDocumentExportView().get(request, dataset="patients")
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def export_invoices(request):
+    return FacilityDocumentExportView().get(request, dataset="invoices")
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def export_staff(request):
+    return FacilityDocumentExportView().get(request, dataset="staff")
+
+
 
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
     serializer_class = PatientSerializer
