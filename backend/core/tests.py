@@ -737,3 +737,40 @@ class NursingWorkflowTests(TestCase):
             "status": "HELD"
         }, format="json", **self.headers)
         self.assertEqual(not_given.status_code, 400)
+
+
+from .models import FinancialAccountMapping
+from .accounting_services import post_source_event
+
+class AutomaticAccountingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="accounting-automation", password="Strong-Test-Password-42")
+        self.facility = Facility.objects.create(code="auto-finance-test", name="Automatic Finance Test", facility_type="CLINIC")
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="AUTO-001", given_name="Synthetic", family_name="Patient")
+        self.role = Role.objects.create(code="AUTO_FINANCE_TEST", name="Automatic finance test")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.receivable = ChartOfAccount.objects.create(facility=self.facility, code="1100", name="Accounts receivable", account_type="ASSET")
+        self.revenue = ChartOfAccount.objects.create(facility=self.facility, code="4000", name="Service revenue", account_type="REVENUE")
+        self.cash = ChartOfAccount.objects.create(facility=self.facility, code="1000", name="Cash", account_type="ASSET")
+        today = timezone.localdate()
+        self.period = AccountingPeriod.objects.create(facility=self.facility, name="Current synthetic period", start_date=today.replace(day=1), end_date=(today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1))
+
+    def test_invoice_event_posts_balanced_journal_once(self):
+        mapping = FinancialAccountMapping.objects.create(facility=self.facility, event_type="INVOICE_ISSUED", debit_account=self.receivable, credit_account=self.revenue, updated_by=self.user)
+        invoice = Invoice.objects.create(facility=self.facility, patient=self.patient, invoice_number="AUTO-INV-001", status="ISSUED", created_by=self.user)
+        result = post_source_event(self.facility, self.user, "INVOICE_ISSUED", invoice, Decimal("125000.00"), timezone.localdate())
+        repeated = post_source_event(self.facility, self.user, "INVOICE_ISSUED", invoice, Decimal("125000.00"), timezone.localdate())
+        self.assertEqual(result["status"], "POSTED")
+        self.assertEqual(repeated["journal_id"], result["journal_id"])
+        entry = JournalEntry.objects.get(pk=result["journal_id"])
+        self.assertEqual(entry.status, JournalEntry.Status.POSTED)
+        self.assertEqual(sum(x.debit_amount for x in entry.lines.all()), Decimal("125000.00"))
+        self.assertEqual(sum(x.credit_amount for x in entry.lines.all()), Decimal("125000.00"))
+        self.assertEqual(JournalEntry.objects.filter(source_type="INVOICE_ISSUED", source_id=str(invoice.pk)).count(), 1)
+
+    def test_missing_mapping_leaves_explicit_pending_audit_without_journal(self):
+        invoice = Invoice.objects.create(facility=self.facility, patient=self.patient, invoice_number="AUTO-INV-002", status="ISSUED", created_by=self.user)
+        result = post_source_event(self.facility, self.user, "INVOICE_ISSUED", invoice, Decimal("50000.00"), timezone.localdate())
+        self.assertEqual(result["status"], "PENDING_CONFIGURATION")
+        self.assertFalse(JournalEntry.objects.filter(source_id=str(invoice.pk)).exists())
+        self.assertTrue(AuditEvent.objects.filter(facility=self.facility, action="ACCOUNTING_POSTING_PENDING", resource_id=str(invoice.pk)).exists())
