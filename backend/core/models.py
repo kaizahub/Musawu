@@ -1104,3 +1104,96 @@ class MedicationAdministration(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["order_line", "scheduled_at"], name="uq_mar_orderline_schedule")]
         indexes = [models.Index(fields=["facility", "scheduled_at", "status"], name="core_mar_fac_schedule_idx")]
+
+
+class PayrollRule(models.Model):
+    """Facility-configured, effective-dated payroll deduction/contribution rule.
+
+    Rates are deliberately configured by the facility's authorised finance team.
+    Musawu does not ship unverified Uganda tax/NSSF rates.
+    """
+    class Basis(models.TextChoices):
+        BASE_PAY = "BASE_PAY", "Contract base pay"
+        GROSS_PAY = "GROSS_PAY", "Gross pay"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="payroll_rules")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=120)
+    rate_percent = models.DecimalField(max_digits=7, decimal_places=4, default=0)
+    fixed_amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    basis = models.CharField(max_length=12, choices=Basis.choices, default=Basis.BASE_PAY)
+    employer_contribution = models.BooleanField(default=False)
+    effective_from = models.DateField()
+    effective_to = models.DateField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_payroll_rules")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "code", "effective_from"], name="uq_pay_rule_fac_code_from"),
+            models.CheckConstraint(condition=models.Q(rate_percent__gte=0) & models.Q(rate_percent__lte=100), name="ck_pay_rule_rate_range"),
+            models.CheckConstraint(condition=models.Q(fixed_amount__gte=0), name="ck_pay_rule_fixed_nonneg"),
+            models.CheckConstraint(condition=models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=models.F("effective_from")), name="ck_pay_rule_dates"),
+        ]
+        indexes = [models.Index(fields=["facility", "active", "effective_from"], name="core_pay_rule_fac_eff_idx")]
+
+
+class PayrollRun(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        APPROVED = "APPROVED", "Approved"
+        PAID = "PAID", "Paid"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="payroll_runs")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    currency_code = models.CharField(max_length=3, default="UGX")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    gross_total = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    deductions_total = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    employer_contributions_total = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    net_total = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_payroll_runs")
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="approved_payroll_runs")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "period_start", "period_end"], name="uq_pay_run_fac_period"),
+            models.CheckConstraint(condition=models.Q(period_end__gte=models.F("period_start")), name="ck_pay_run_dates"),
+        ]
+        indexes = [models.Index(fields=["facility", "status", "period_start"], name="core_pay_run_fac_st_idx")]
+
+
+class PayrollItem(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    payroll_run = models.ForeignKey(PayrollRun, on_delete=models.PROTECT, related_name="items")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="payroll_items")
+    base_pay = models.DecimalField(max_digits=18, decimal_places=2)
+    gross_pay = models.DecimalField(max_digits=18, decimal_places=2)
+    employee_deductions = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    employer_contributions = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    net_pay = models.DecimalField(max_digits=18, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["payroll_run", "employee"], name="uq_pay_item_run_emp"),
+            models.CheckConstraint(condition=models.Q(base_pay__gte=0) & models.Q(gross_pay__gte=0) & models.Q(employee_deductions__gte=0) & models.Q(employer_contributions__gte=0) & models.Q(net_pay__gte=0), name="ck_pay_item_nonnegative"),
+        ]
+
+
+class PayrollDeductionLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    payroll_item = models.ForeignKey(PayrollItem, on_delete=models.PROTECT, related_name="deduction_lines")
+    rule = models.ForeignKey(PayrollRule, on_delete=models.PROTECT, related_name="payroll_lines")
+    calculation_base = models.DecimalField(max_digits=18, decimal_places=2)
+    rate_percent = models.DecimalField(max_digits=7, decimal_places=4, default=0)
+    fixed_amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    employer_contribution = models.BooleanField(default=False)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["payroll_item", "rule"], name="uq_pay_line_item_rule"),
+            models.CheckConstraint(condition=models.Q(calculation_base__gte=0) & models.Q(rate_percent__gte=0) & models.Q(fixed_amount__gte=0) & models.Q(amount__gte=0), name="ck_pay_line_nonnegative"),
+        ]
