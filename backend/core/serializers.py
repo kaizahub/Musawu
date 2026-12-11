@@ -32,3 +32,32 @@ class AppointmentSerializer(serializers.ModelSerializer):
         if attrs.get("ends_at") and attrs.get("starts_at") and attrs["ends_at"] <= attrs["starts_at"]:
             raise serializers.ValidationError({"ends_at": "Must be later than the start time."})
         return attrs
+
+
+from .models import Encounter, PatientAllergy, ClinicalObservation
+
+class EncounterSerializer(serializers.ModelSerializer):
+    patient_name = serializers.SerializerMethodField()
+    class Meta:
+        model = Encounter
+        fields = ["id", "patient", "patient_name", "clinician", "status", "chief_complaint", "history_present_illness", "examination", "assessment", "plan", "created_at", "updated_at", "signed_at", "signed_by"]
+        read_only_fields = ["id", "clinician", "status", "created_at", "updated_at", "signed_at", "signed_by", "patient_name"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+
+class PatientAllergySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PatientAllergy
+        fields = ["id", "patient", "allergen", "reaction", "severity", "status", "notes", "recorded_by", "recorded_at"]
+        read_only_fields = ["id", "status", "recorded_by", "recorded_at"]
+
+class ClinicalObservationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClinicalObservation
+        fields = ["id", "patient", "encounter", "code", "display_name", "value", "unit", "observed_at", "recorded_by", "notes"]
+        read_only_fields = ["id", "recorded_by"]
+    def validate_code(self, value):
+        allowed = {"BP_SYS", "BP_DIA", "PULSE", "TEMPERATURE", "SPO2", "RESP_RATE", "HEIGHT", "WEIGHT", "GLUCOSE"}
+        if value not in allowed:
+            raise serializers.ValidationError("Use a supported observation code.")
+        return value
