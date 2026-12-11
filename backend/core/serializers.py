@@ -124,3 +124,72 @@ class LabResultSerializer(serializers.ModelSerializer):
         model = LabResult
         fields = ["id", "order_test", "test_name", "specimen", "result_value", "unit", "reference_range", "abnormal_flag", "notes", "status", "entered_by", "entered_at", "verified_by", "verified_at"]
         read_only_fields = ["id", "status", "entered_by", "entered_at", "verified_by", "verified_at", "test_name"]
+
+
+from .models import ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine
+
+class ChartOfAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ChartOfAccount
+        fields = ["id", "code", "name", "account_type", "parent", "allow_posting", "active"]
+        read_only_fields = ["id"]
+    def validate_parent(self, parent):
+        request = self.context.get("request")
+        if parent and request and parent.facility_id != request.facility.id:
+            raise serializers.ValidationError("Parent account belongs to another facility.")
+        return parent
+
+
+class AccountingPeriodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AccountingPeriod
+        fields = ["id", "name", "start_date", "end_date", "status", "closed_at", "closed_by"]
+        read_only_fields = ["id", "status", "closed_at", "closed_by"]
+    def validate(self, attrs):
+        if attrs.get("end_date") and attrs.get("start_date") and attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError({"end_date": "Must be on or after the start date."})
+        return attrs
+
+
+class JournalLineSerializer(serializers.ModelSerializer):
+    account_code = serializers.CharField(source="account.code", read_only=True)
+    account_name = serializers.CharField(source="account.name", read_only=True)
+    class Meta:
+        model = JournalLine
+        fields = ["id", "account", "account_code", "account_name", "debit_amount", "credit_amount", "description"]
+        read_only_fields = ["id", "account_code", "account_name"]
+    def validate(self, attrs):
+        debit = attrs.get("debit_amount", 0)
+        credit = attrs.get("credit_amount", 0)
+        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+            raise serializers.ValidationError("Each journal line must contain either a positive debit or a positive credit, not both.")
+        return attrs
+
+
+class JournalEntrySerializer(serializers.ModelSerializer):
+    lines = JournalLineSerializer(many=True)
+    class Meta:
+        model = JournalEntry
+        fields = ["id", "entry_number", "period", "entry_date", "description", "source_type", "source_id",
+                  "status", "created_by", "created_at", "posted_by", "posted_at", "reversal_of", "lines"]
+        read_only_fields = ["id", "status", "created_by", "created_at", "posted_by", "posted_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        period = attrs.get("period")
+        if request and period.facility_id != request.facility.id:
+            raise serializers.ValidationError({"period": "Accounting period belongs to another facility."})
+        entry_date = attrs.get("entry_date")
+        if period and entry_date and not (period.start_date <= entry_date <= period.end_date):
+            raise serializers.ValidationError({"entry_date": "Entry date must fall within the selected accounting period."})
+        for line in attrs.get("lines", []):
+            account = line["account"]
+            if request and account.facility_id != request.facility.id:
+                raise serializers.ValidationError({"lines": "Every account must belong to this facility."})
+            if not account.active or not account.allow_posting:
+                raise serializers.ValidationError({"lines": f"Account {account.code} is inactive or is a non-posting header account."})
+        return attrs
+    def create(self, validated_data):
+        lines = validated_data.pop("lines")
+        entry = JournalEntry.objects.create(**validated_data)
+        JournalLine.objects.bulk_create([JournalLine(entry=entry, **line) for line in lines])
+        return entry
