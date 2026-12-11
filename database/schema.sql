@@ -4,6 +4,7 @@
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS citext;
 
 CREATE TABLE facilities (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -109,7 +110,7 @@ CREATE TABLE appointments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
   patient_id uuid NOT NULL,
-  department_id uuid REFERENCES departments(id),
+  department_id uuid,
   clinician_user_id uuid REFERENCES users(id),
   starts_at timestamptz NOT NULL,
   ends_at timestamptz,
@@ -126,7 +127,7 @@ CREATE TABLE encounters (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
   patient_id uuid NOT NULL,
-  appointment_id uuid REFERENCES appointments(id),
+  appointment_id uuid,
   clinician_user_id uuid REFERENCES users(id),
   encounter_type text NOT NULL,
   status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','SIGNED','AMENDED','CANCELLED')),
@@ -136,7 +137,9 @@ CREATE TABLE encounters (
   signed_at timestamptz,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (facility_id, id),
   FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id),
+  FOREIGN KEY (facility_id, appointment_id) REFERENCES appointments(facility_id, id),
   CHECK ((status <> 'SIGNED') OR signed_at IS NOT NULL)
 );
 
@@ -144,7 +147,7 @@ CREATE TABLE observations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
   patient_id uuid NOT NULL,
-  encounter_id uuid REFERENCES encounters(id),
+  encounter_id uuid,
   code text NOT NULL,
   display_name text NOT NULL,
   value_numeric numeric(14,4),
@@ -154,6 +157,7 @@ CREATE TABLE observations (
   observed_at timestamptz NOT NULL DEFAULT now(),
   recorded_by uuid REFERENCES users(id),
   FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id),
+  FOREIGN KEY (facility_id, encounter_id) REFERENCES encounters(facility_id, id),
   CHECK (value_numeric IS NOT NULL OR value_text IS NOT NULL)
 );
 
@@ -198,7 +202,7 @@ CREATE TABLE laboratory_orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
   patient_id uuid NOT NULL,
-  encounter_id uuid REFERENCES encounters(id),
+  encounter_id uuid,
   order_code text NOT NULL,
   test_code text NOT NULL,
   test_name text NOT NULL,
@@ -207,13 +211,15 @@ CREATE TABLE laboratory_orders (
   ordered_by uuid REFERENCES users(id),
   ordered_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (facility_id, order_code),
-  FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id)
+  UNIQUE (facility_id, id),
+  FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id),
+  FOREIGN KEY (facility_id, encounter_id) REFERENCES encounters(facility_id, id)
 );
 
 CREATE TABLE laboratory_results (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
-  order_id uuid NOT NULL REFERENCES laboratory_orders(id),
+  order_id uuid NOT NULL,
   result_value text NOT NULL,
   unit text,
   reference_range text,
@@ -222,7 +228,8 @@ CREATE TABLE laboratory_results (
   verified_by uuid REFERENCES users(id),
   performed_at timestamptz,
   verified_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (facility_id, order_id) REFERENCES laboratory_orders(facility_id, id)
 );
 
 CREATE TABLE inventory_items (
@@ -279,7 +286,8 @@ CREATE TABLE invoices (
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id),
-  UNIQUE (facility_id, invoice_number)
+  UNIQUE (facility_id, invoice_number),
+  UNIQUE (facility_id, id)
 );
 
 CREATE TABLE invoice_lines (
@@ -294,7 +302,7 @@ CREATE TABLE invoice_lines (
 CREATE TABLE payments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   facility_id uuid NOT NULL REFERENCES facilities(id),
-  invoice_id uuid NOT NULL REFERENCES invoices(id),
+  invoice_id uuid NOT NULL,
   payment_reference text,
   payment_method text NOT NULL CHECK (payment_method IN ('CASH','CARD','BANK_TRANSFER','MOBILE_MONEY','INSURANCE','OTHER')),
   amount numeric(14,2) NOT NULL CHECK (amount > 0),
@@ -302,7 +310,8 @@ CREATE TABLE payments (
   status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','CONFIRMED','FAILED','REVERSED','REFUNDED')),
   received_at timestamptz,
   recorded_by uuid REFERENCES users(id),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (facility_id, invoice_id) REFERENCES invoices(facility_id, id)
 );
 
 -- Append-only application audit events. Enforce append-only behaviour in the
