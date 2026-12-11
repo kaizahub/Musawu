@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView
+from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView
 
 urlpatterns = [
     path("facilities/", MyFacilitiesView.as_view(), name="my-facilities"),
@@ -18,4 +18,10 @@ urlpatterns = [
     path("laboratory/specimens/<uuid:pk>/receive/", ReceiveLabSpecimenView.as_view(), name="lab-specimen-receive"),
     path("laboratory/results/", LabResultListCreateView.as_view(), name="lab-results"),
     path("laboratory/results/<uuid:pk>/verify/", VerifyLabResultView.as_view(), name="lab-result-verify"),
+    path("finance/accounts/", ChartOfAccountListCreateView.as_view(), name="chart-of-accounts"),
+    path("finance/periods/", AccountingPeriodListCreateView.as_view(), name="accounting-periods"),
+    path("finance/journals/", JournalEntryListCreateView.as_view(), name="journal-entries"),
+    path("finance/journals/<uuid:pk>/post/", PostJournalEntryView.as_view(), name="journal-post"),
+    path("finance/reports/trial-balance/", TrialBalanceView.as_view(), name="trial-balance"),
+    path("finance/reports/income-statement/", IncomeStatementView.as_view(), name="income-statement"),
 ]
