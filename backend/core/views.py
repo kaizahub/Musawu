@@ -591,7 +591,7 @@ class StockBalanceView(FacilityScopedView, APIView):
                     "batch_id": str(batch.id), "batch_number": batch.batch_number, "expiry_date": batch.expiry_date,
                     "location_id": str(location.id), "location": location.name, "quantity": str(quantity),
                     "unit": batch.item.base_unit, "unit_cost": str(batch.unit_cost), "stock_value": str(quantity*batch.unit_cost), "expired": bool(batch.expiry_date and batch.expiry_date < timezone.localdate())})
-                item_totals[batch.item_id] = item_totals.get(batch.item_id, Decimal("0")) + quantity
+                item_totals[str(batch.item_id)] = item_totals.get(str(batch.item_id), Decimal("0")) + quantity
         for row in rows:
             row["reorder_alert"] = item_totals[row["item_id"]] <= next(b.item.reorder_level for b in batches if str(b.item_id) == row["item_id"])
         AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_BALANCE_VIEWED", resource_type="InventoryReport", metadata={"location": location_id or "ALL"})
