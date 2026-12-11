@@ -405,3 +405,52 @@ class IncomeStatementView(FacilityScopedView, APIView):
         rows = [{**v, "debit": str(v["debit"]), "credit": str(v["credit"])} for v in sorted(totals.values(), key=lambda x:x["account_code"])]
         AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INCOME_STATEMENT_GENERATED", resource_type="FinancialReport", metadata={"from": start.isoformat(), "to": end.isoformat()})
         return Response({"from": start, "to": end, "currency": request.facility.currency_code, "revenue": str(revenue), "expenses": str(expenses), "net_surplus_or_deficit": str(revenue-expenses), "rows": rows})
+
+
+class CloseAccountingPeriodView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "FINANCE.PERIOD.CLOSE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            period = AccountingPeriod.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not period: raise NotFound()
+            if period.status != AccountingPeriod.Status.OPEN:
+                raise ValidationError("Only open accounting periods can be closed.")
+            if JournalEntry.objects.filter(facility=request.facility, period=period, status=JournalEntry.Status.DRAFT).exists():
+                raise ValidationError("Resolve or cancel every draft journal before closing this period.")
+            period.status = AccountingPeriod.Status.CLOSED
+            period.closed_by = request.user
+            period.closed_at = timezone.now()
+            period.save(update_fields=["status", "closed_by", "closed_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="ACCOUNTING_PERIOD_CLOSED", resource_type="AccountingPeriod", resource_id=str(period.id))
+        return Response(AccountingPeriodSerializer(period).data)
+
+
+class BalanceSheetView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"GET": "FINANCE.REPORT.READ"}
+    def get(self, request):
+        from django.utils.dateparse import parse_date
+        as_of = parse_date(request.query_params.get("as_of", ""))
+        if not as_of:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"as_of": "Provide a valid as_of date in YYYY-MM-DD format."})
+        lines = JournalLine.objects.filter(entry__facility=request.facility, entry__status=JournalEntry.Status.POSTED, entry__entry_date__lte=as_of, account__account_type__in=[ChartOfAccount.AccountType.ASSET, ChartOfAccount.AccountType.LIABILITY, ChartOfAccount.AccountType.EQUITY]).select_related("account")
+        balances = {}
+        for line in lines:
+            row = balances.setdefault(str(line.account_id), {"account_code": line.account.code, "account_name": line.account.name, "account_type": line.account.account_type, "debit": Decimal("0.00"), "credit": Decimal("0.00")})
+            row["debit"] += line.debit_amount
+            row["credit"] += line.credit_amount
+        assets = sum((v["debit"] - v["credit"] for v in balances.values() if v["account_type"] == "ASSET"), Decimal("0.00"))
+        liabilities = sum((v["credit"] - v["debit"] for v in balances.values() if v["account_type"] == "LIABILITY"), Decimal("0.00"))
+        equity = sum((v["credit"] - v["debit"] for v in balances.values() if v["account_type"] == "EQUITY"), Decimal("0.00"))
+        performance = JournalLine.objects.filter(entry__facility=request.facility, entry__status=JournalEntry.Status.POSTED, entry__entry_date__lte=as_of, account__account_type__in=[ChartOfAccount.AccountType.REVENUE, ChartOfAccount.AccountType.EXPENSE])
+        current_earnings = Decimal("0.00")
+        for line in performance.select_related("account"):
+            if line.account.account_type == ChartOfAccount.AccountType.REVENUE:
+                current_earnings += line.credit_amount - line.debit_amount
+            else:
+                current_earnings -= line.debit_amount - line.credit_amount
+        total_equity_and_liabilities = liabilities + equity + current_earnings
+        AuditEvent.objects.create(facility=request.facility, actor=request.user, action="BALANCE_SHEET_GENERATED", resource_type="FinancialReport", metadata={"as_of": as_of.isoformat()})
+        rows = [{**v, "debit": str(v["debit"]), "credit": str(v["credit"])} for v in sorted(balances.values(), key=lambda x:x["account_code"])]
+        return Response({"as_of": as_of, "currency": request.facility.currency_code, "total_assets": str(assets), "total_liabilities": str(liabilities), "equity_before_current_earnings": str(equity), "current_earnings": str(current_earnings), "total_equity_and_liabilities": str(total_equity_and_liabilities), "balanced": assets == total_equity_and_liabilities, "rows": rows})
