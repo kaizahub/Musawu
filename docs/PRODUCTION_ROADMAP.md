@@ -97,3 +97,25 @@ Before live deployment, obtain qualified legal and privacy advice on applicable 
 - Audit, monitoring, alerting and incident response operational.
 - Data migration and rollback rehearsed.
 - User training, support ownership and release approval documented.
+
+
+## 8. Delivery status (updated 11 December 2026)
+
+| Capability | Current repository status |
+|---|---|
+| Authentication, facility membership and API permission checks | Implemented foundation; production identity/MFA hardening remains |
+| Patient and appointment APIs | Implemented foundation |
+| Clinical encounters, observations and allergy records | Implemented foundation; clinical governance and amendments remain |
+| Laboratory order/specimen/result verification | Implemented foundation |
+| Inventory batches, expiry, movements and pharmacy dispensing | Implemented foundation; interaction checking and validated clinical decision support are not present |
+| General ledger, posting and basic statements | Implemented foundation; finance integrations and reversal/reconciliation controls remain |
+| Ward, bed, admission, transfer and discharge APIs | Implemented and covered by automated workflow tests |
+| Browser frontend connected to the authenticated API | Not yet complete; current browser demo remains separate |
+| Billing, insurance, refunds and patient statements | Not yet complete |
+| Procurement, supplier accounts and purchasing workflow | Not yet complete |
+| Nursing eMAR, care plans, theatre, ICU and emergency workflows | Not yet complete |
+| HR, payroll, patient portal and interoperability | Not yet complete |
+| Document export jobs, notifications and advanced analytics | Not yet complete |
+| PostgreSQL integration, security assessment, backup restore and clinical acceptance | Not yet completed |
+
+The latest GitHub Actions backend run completed successfully with 20 automated tests, migration consistency checks and a clean Django system check. That run uses the CI SQLite fallback. It is not evidence of PostgreSQL production readiness, security certification, clinical validation or regulatory compliance.
