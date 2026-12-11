@@ -856,3 +856,86 @@ class GoodsReceiptLine(models.Model):
     quantity_received = models.DecimalField(max_digits=16, decimal_places=3)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(quantity_received__gt=0), name="ck_grn_line_qty_positive")]
+
+
+class NursingCarePlan(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="nursing_care_plans")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="nursing_care_plans")
+    admission = models.ForeignKey(Admission, null=True, blank=True, on_delete=models.PROTECT, related_name="nursing_care_plans")
+    encounter = models.ForeignKey(Encounter, null=True, blank=True, on_delete=models.PROTECT, related_name="nursing_care_plans")
+    problem_or_need = models.CharField(max_length=240)
+    goals = models.TextField()
+    interventions = models.TextField()
+    review_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_nursing_care_plans")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "patient", "status"], name="core_nurse_plan_fac_patient_idx")]
+
+
+class NursingCareTask(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        COMPLETED = "COMPLETED", "Completed"
+        NOT_DONE = "NOT_DONE", "Not done"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    care_plan = models.ForeignKey(NursingCarePlan, on_delete=models.PROTECT, related_name="tasks")
+    description = models.CharField(max_length=240)
+    due_at = models.DateTimeField(null=True, blank=True)
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="assigned_nursing_tasks")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    outcome = models.TextField(blank=True)
+    completed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="completed_nursing_tasks")
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class NursingNote(models.Model):
+    class NoteType(models.TextChoices):
+        ASSESSMENT = "ASSESSMENT", "Assessment"
+        PROGRESS = "PROGRESS", "Progress"
+        HANDOVER = "HANDOVER", "Shift handover"
+        ESCALATION = "ESCALATION", "Escalation"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="nursing_notes")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="nursing_notes")
+    admission = models.ForeignKey(Admission, null=True, blank=True, on_delete=models.PROTECT, related_name="nursing_notes")
+    note_type = models.CharField(max_length=16, choices=NoteType.choices)
+    note = models.TextField()
+    escalation_required = models.BooleanField(default=False)
+    escalation_details = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="nursing_notes")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "patient", "-recorded_at"], name="core_nurse_note_fac_patient_idx")]
+
+
+class MedicationAdministration(models.Model):
+    class Status(models.TextChoices):
+        GIVEN = "GIVEN", "Given"
+        OMITTED = "OMITTED", "Omitted"
+        REFUSED = "REFUSED", "Refused"
+        HELD = "HELD", "Held"
+        NOT_GIVEN = "NOT_GIVEN", "Not given"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="medication_administrations")
+    order_line = models.ForeignKey(MedicationOrderLine, on_delete=models.PROTECT, related_name="administrations")
+    scheduled_at = models.DateTimeField()
+    administered_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices)
+    dose_administered = models.CharField(max_length=100, blank=True)
+    route = models.CharField(max_length=40, blank=True)
+    reason = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+    administered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="medication_administration_records")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order_line", "scheduled_at"], name="uq_mar_orderline_schedule")]
+        indexes = [models.Index(fields=["facility", "scheduled_at", "status"], name="core_mar_fac_schedule_idx")]
