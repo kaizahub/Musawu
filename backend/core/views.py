@@ -10,7 +10,7 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, RolePermission, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, PayrollRule, PayrollRun, PayrollItem, PayrollDeductionLine
+from .models import Appointment, Facility, Membership, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, RolePermission, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, PayrollRule, PayrollRun, PayrollItem, PayrollDeductionLine
 from .permissions import FacilityAccess
 from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer, EmployeeProfileSerializer, EmploymentContractSerializer, WorkShiftSerializer, ShiftAssignmentSerializer, AttendanceRecordSerializer, LeaveRequestSerializer, PayrollRuleSerializer, PayrollRunSerializer
 
@@ -26,10 +26,20 @@ class FacilityScopedView:
     permission_classes = [IsAuthenticated, FacilityAccess]
 
 
-class FacilityDocumentExportView(FacilityScopedView, APIView):
+class FacilityDocumentExportView(APIView):
     """Generate a permission-checked facility report in PDF, DOCX or XLSX."""
+    permission_classes = [IsAuthenticated]
     def get(self, request, dataset):
         from rest_framework.exceptions import PermissionDenied, ValidationError
+        import uuid
+        try:
+            facility_id = uuid.UUID(request.headers.get("X-Facility-ID", ""))
+        except (ValueError, TypeError, AttributeError):
+            raise PermissionDenied("Select an active facility membership.")
+        membership = Membership.objects.filter(facility_id=facility_id, user=request.user, status="ACTIVE", facility__status="ACTIVE").select_related("facility", "role").first()
+        if not membership:
+            raise PermissionDenied("Select an active facility membership.")
+        request.facility, request.membership = membership.facility, membership
         permission = {"patients": "EXPORT.PATIENTS", "invoices": "EXPORT.FINANCE", "staff": "EXPORT.HR"}.get(dataset)
         if not permission or not RolePermission.objects.filter(role=request.membership.role, permission__code=permission).exists():
             raise PermissionDenied("You do not have permission to export this dataset.")
