@@ -137,3 +137,17 @@ This is a procurement and inventory subledger foundation. Supplier invoices, acc
 - `GET/POST /api/v1/nursing/medication-administrations/` — medication administration chart; filter by patient.
 
 Medication administration records require an issued prescription with a recorded pharmacist allergy review. GIVEN entries record administered time, dose and route; omitted, refused, held or not-given entries require a reason. A unique prescription-line/scheduled-time constraint prevents duplicate scheduled administrations. These are documentation controls, not dose calculation, interaction checking, clinical decision support or proof that a medicine was physically administered. Clinical governance and nurse-led acceptance testing remain mandatory.
+
+
+## Human resources and staffing API
+
+- `GET/POST /api/v1/hr/staff/` — facility-scoped employee profiles, optionally linked to an active facility user membership.
+- `GET/POST /api/v1/hr/contracts/` — create and list draft employment contracts; salary amount, currency, pay frequency and effective dates are recorded.
+- `POST /api/v1/hr/contracts/{id}/approve/` — separately approve a draft contract; only active employees may receive an active contract.
+- `GET/POST /api/v1/hr/shifts/` — configure shift templates and grace periods.
+- `GET/POST /api/v1/hr/shift-assignments/` — roster staff against shift templates and dates.
+- `GET/POST /api/v1/hr/attendance/` — record and query attendance, check-in and check-out.
+- `GET/POST /api/v1/hr/leave-requests/` — submit and list leave requests.
+- `POST /api/v1/hr/leave-requests/{id}/decision/` — approve or reject a pending request with a separate permission.
+
+The `HR_MANAGER` and `HR_OFFICER` roles are seeded with distinct approval rights. HR actions are facility-scoped and audited. These workflows provide personnel, contract, roster, attendance and leave foundations; they do not yet calculate leave balances, enforce collective agreements, provide credential expiry alerts, integrate biometric clocks or run payroll. Payroll, payslips and statutory deductions are intentionally not represented as complete. Uganda PAYE, NSSF and other applicable rules must be confirmed from current official sources and implemented as effective-dated, facility-configurable rules with accountant review; do not rely on hard-coded rates.
