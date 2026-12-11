@@ -4,13 +4,13 @@ Musawu is being developed as a modular hospital information platform for clinics
 
 ## Current milestone
 
-The repository now includes a Django REST Framework API foundation with JWT authentication, facility membership checks, role-based permissions and audit events. The server-side workflows cover patient registration, clinical encounters, allergies, vital signs, laboratory orders/specimens/results, independent result verification, clinician-issued medication orders, pharmacist allergy review, batch stock control, double-entry accounting, journal posting, accounting periods and financial reports. These are foundations for further implementation, not a claim of production readiness.
+The repository now includes a Django REST Framework API foundation with JWT authentication, facility membership checks, role-based permissions and audit events. The server-side workflows cover patient registration, clinical encounters, allergies, vital signs, laboratory orders/specimens/results, independent result verification, clinician-issued medication orders, pharmacist allergy review, batch stock control, double-entry accounting, journal posting, accounting periods, financial reports, and inpatient wards, beds, admissions, bed transfers and discharge. The inpatient workflows are covered by automated tests. These are foundations for further implementation, not a claim of production readiness. The latest backend CI run passed 20 tests and applied all migrations using SQLite; PostgreSQL production validation has not yet been completed.
 
 - Responsive hospital operations dashboard.
 - Synthetic patient directory and registration.
 - Appointment scheduling and status tracking.
 - Clinical encounter documentation (not clinical decision support).
-- Ward, bed and admission tracking.
+- Ward, bed, admission, bed-transfer and discharge APIs (backend).
 - Laboratory order and result-note workflow.
 - Pharmacy inventory demonstration.
 - Invoice and payment recording demonstration.
