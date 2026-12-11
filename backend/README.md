@@ -150,7 +150,7 @@ Medication administration records require an issued prescription with a recorded
 - `GET/POST /api/v1/hr/leave-requests/` — submit and list leave requests.
 - `POST /api/v1/hr/leave-requests/{id}/decision/` — approve or reject a pending request with a separate permission.
 
-The `HR_MANAGER` and `HR_OFFICER` roles are seeded with distinct approval rights. HR actions are facility-scoped and audited. These workflows provide personnel, contract, roster, attendance and leave foundations; they do not yet calculate leave balances, enforce collective agreements, provide credential expiry alerts, integrate biometric clocks or run payroll. Payroll, payslips and statutory deductions are intentionally not represented as complete. Uganda PAYE, NSSF and other applicable rules must be confirmed from current official sources and implemented as effective-dated, facility-configurable rules with accountant review; do not rely on hard-coded rates.
+The `HR_MANAGER` and `HR_OFFICER` roles are seeded with distinct approval rights. HR actions are facility-scoped and audited. These workflows provide personnel, contract, roster, attendance and leave foundations; leave accrual, collective agreements, credential expiry alerts and biometric-clock integrations remain outstanding. A first monthly payroll calculation workflow is now available below, but it is not a certified Uganda payroll/tax engine and does not execute salary payments or post payroll journals. Configure only rates approved by the facility's accountant using current official guidance; Musawu deliberately does not seed PAYE/NSSF rates.
 
 
 ## Governed report exports
@@ -169,3 +169,12 @@ Access is checked per dataset using `EXPORT.PATIENTS`, `EXPORT.FINANCE` or `EXPO
 The root `index.html` now includes an explicit **Connect API** action. It authenticates against `/api/v1/auth/token/`, retrieves the user's active facilities, applies the selected `X-Facility-ID`, keeps access/refresh tokens in memory only, refreshes an expired access token, and loads patient, appointment, invoice and (when permitted) staff data from the API. Patient registration, appointment booking, invoice issue and payment receipt are sent to the backend in connected mode. Other clinical, inpatient, laboratory and stock screens remain synthetic demo-only and are guarded against creating local records while connected; they must not be mistaken for live records. Disconnecting restores the synthetic demo workspace.
 
 For a separately hosted browser app, install the CORS middleware and set `CORS_ALLOWED_ORIGINS` to the exact trusted HTTPS frontend origins (comma-separated). Do not use a wildcard in production. The browser does not persist JWT tokens to local storage. The API must be deployed over HTTPS with a valid `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, PostgreSQL `DATABASE_URL` and the appropriate CORS origin allowlist.
+
+
+### Monthly payroll (initial controlled workflow)
+
+- `GET/POST /api/v1/hr/payroll/rules/` — read/configure effective-dated percentage or fixed-amount employee deductions and employer contributions.
+- `GET/POST /api/v1/hr/payroll/runs/` — list or calculate a draft payroll for one complete calendar month from active employees with approved monthly contracts.
+- `POST /api/v1/hr/payroll/runs/{id}/approve/` — independently approve a non-empty draft run.
+
+Payroll lines preserve the rule, calculation base, rate, fixed amount and calculated amount used for each employee. The calculation rejects deductions greater than gross pay, uses facility currency and records audit events. Payroll rules are not pre-populated with Uganda tax values. This first release supports monthly contracts and flat percentage/fixed rules only; progressive PAYE bands, taxable-benefit treatment, reliefs, employee-specific recurring earnings, leave proration, payslip PDFs, payroll payment execution, statutory filing, payroll-to-GL posting and payment reconciliation are not implemented. Do not treat this as a tax-compliant payroll calculation until the missing rules are validated by a qualified Ugandan payroll professional.
