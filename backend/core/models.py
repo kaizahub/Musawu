@@ -774,3 +774,85 @@ class InsuranceClaimSettlement(models.Model):
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_ins_settlement_positive"),
         ]
         indexes = [models.Index(fields=["facility", "-received_at"], name="core_ins_set_fac_received_idx")]
+
+
+class Supplier(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="suppliers")
+    supplier_code = models.CharField(max_length=60)
+    name = models.CharField(max_length=180)
+    contact_name = models.CharField(max_length=120, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    address = models.TextField(blank=True)
+    tax_identifier = models.CharField(max_length=80, blank=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "supplier_code"], name="uq_supplier_facility_code")]
+        ordering = ["name"]
+
+
+class PurchaseOrder(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        APPROVED = "APPROVED", "Approved"
+        PARTIALLY_RECEIVED = "PARTIALLY_RECEIVED", "Partially received"
+        RECEIVED = "RECEIVED", "Received"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="purchase_orders")
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="purchase_orders")
+    order_number = models.CharField(max_length=80)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    order_date = models.DateField(default=timezone.localdate)
+    expected_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_purchase_orders")
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="approved_purchase_orders")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "order_number"], name="uq_po_facility_number")]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"], name="core_po_fac_status_idx")]
+
+
+class PurchaseOrderLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    purchase_order = models.ForeignKey(PurchaseOrder, on_delete=models.PROTECT, related_name="lines")
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="purchase_order_lines")
+    description = models.CharField(max_length=240, blank=True)
+    quantity_ordered = models.DecimalField(max_digits=16, decimal_places=3)
+    quantity_received = models.DecimalField(max_digits=16, decimal_places=3, default=0)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=2)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_ordered__gt=0), name="ck_po_line_qty_positive"),
+            models.CheckConstraint(condition=models.Q(quantity_received__gte=0), name="ck_po_line_received_nonnegative"),
+            models.CheckConstraint(condition=models.Q(unit_cost__gte=0), name="ck_po_line_cost_nonnegative"),
+        ]
+
+
+class GoodsReceipt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="goods_receipts")
+    purchase_order = models.ForeignKey(PurchaseOrder, on_delete=models.PROTECT, related_name="goods_receipts")
+    location = models.ForeignKey(StockLocation, on_delete=models.PROTECT, related_name="goods_receipts")
+    receipt_number = models.CharField(max_length=80)
+    supplier_delivery_reference = models.CharField(max_length=120, blank=True)
+    received_at = models.DateTimeField(default=timezone.now)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="goods_receipts")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "receipt_number"], name="uq_grn_facility_number")]
+        indexes = [models.Index(fields=["facility", "-received_at"], name="core_grn_fac_received_idx")]
+
+
+class GoodsReceiptLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    goods_receipt = models.ForeignKey(GoodsReceipt, on_delete=models.PROTECT, related_name="lines")
+    purchase_order_line = models.ForeignKey(PurchaseOrderLine, on_delete=models.PROTECT, related_name="receipt_lines")
+    stock_batch = models.ForeignKey(StockBatch, on_delete=models.PROTECT, related_name="goods_receipt_lines")
+    quantity_received = models.DecimalField(max_digits=16, decimal_places=3)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(quantity_received__gt=0), name="ck_grn_line_qty_positive")]
