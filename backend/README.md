@@ -151,3 +151,14 @@ Medication administration records require an issued prescription with a recorded
 - `POST /api/v1/hr/leave-requests/{id}/decision/` — approve or reject a pending request with a separate permission.
 
 The `HR_MANAGER` and `HR_OFFICER` roles are seeded with distinct approval rights. HR actions are facility-scoped and audited. These workflows provide personnel, contract, roster, attendance and leave foundations; they do not yet calculate leave balances, enforce collective agreements, provide credential expiry alerts, integrate biometric clocks or run payroll. Payroll, payslips and statutory deductions are intentionally not represented as complete. Uganda PAYE, NSSF and other applicable rules must be confirmed from current official sources and implemented as effective-dated, facility-configurable rules with accountant review; do not rely on hard-coded rates.
+
+
+## Governed report exports
+
+The API provides synchronous, facility-scoped report downloads in PDF, DOCX and XLSX:
+
+- `GET /api/v1/exports/patients/?format=pdf|docx|xlsx` — minimal patient register (MRN, names, sex, phone, status and registration date).
+- `GET /api/v1/exports/invoices/?format=pdf|docx|xlsx` — invoice register with totals, paid amounts and balances.
+- `GET /api/v1/exports/staff/?format=pdf|docx|xlsx` — staff directory without salary details.
+
+Access is checked per dataset using `EXPORT.PATIENTS`, `EXPORT.FINANCE` or `EXPORT.HR`; exports are audited and responses use private/no-store cache controls. The current service caps each dataset at 10,000 records and generates the file in the request process. It does not yet use background jobs, private object storage, expiring download links, export history UI, retention automation or a malware-scanned file service. Do not expose these reports through public static storage.
