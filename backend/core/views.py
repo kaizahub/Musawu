@@ -1535,3 +1535,44 @@ class ApprovePayrollRunView(FacilityScopedView, APIView):
             run.save(update_fields=["status","approved_by","approved_at"])
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PAYROLL_RUN_APPROVED", resource_type="PayrollRun", resource_id=str(run.id), metadata={"net_total":str(run.net_total)})
         return Response(PayrollRunSerializer(run).data)
+
+
+class ReverseJournalEntryView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST":"FINANCE.JOURNAL.REVERSE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        reversal_date = request.data.get("reversal_date") or timezone.localdate()
+        try:
+            reversal_date = date.fromisoformat(str(reversal_date))
+        except (TypeError, ValueError):
+            raise ValidationError({"reversal_date":"Use an ISO date (YYYY-MM-DD)."})
+        with transaction.atomic():
+            original = JournalEntry.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not original: raise NotFound()
+            if original.status != JournalEntry.Status.POSTED:
+                raise ValidationError("Only posted journals can be reversed.")
+            if original.reversals.exists():
+                raise ValidationError("This journal has already been reversed.")
+            period = AccountingPeriod.objects.select_for_update().filter(
+                facility=request.facility, status=AccountingPeriod.Status.OPEN,
+                start_date__lte=reversal_date, end_date__gte=reversal_date
+            ).first()
+            if not period:
+                raise ValidationError("A reversal requires an open accounting period covering the reversal date.")
+            lines = list(original.lines.select_related("account"))
+            if len(lines) < 2:
+                raise ValidationError("The original journal has no valid lines to reverse.")
+            reversal = JournalEntry.objects.create(
+                facility=request.facility, period=period,
+                entry_number=f"REV-{original.entry_number}"[:64],
+                entry_date=reversal_date, description=f"Reversal of {original.entry_number}: {request.data.get('reason','')}",
+                source_type="JOURNAL_REVERSAL", source_id=str(original.id),
+                status=JournalEntry.Status.POSTED, created_by=request.user,
+                posted_by=request.user, posted_at=timezone.now(), reversal_of=original
+            )
+            for line in lines:
+                JournalLine.objects.create(entry=reversal, account=line.account, debit_amount=line.credit_amount, credit_amount=line.debit_amount, description=f"Reversal: {line.description}"[:240])
+            original.status = JournalEntry.Status.REVERSED
+            original.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="JOURNAL_REVERSED", resource_type="JournalEntry", resource_id=str(original.id), metadata={"reversal_id":str(reversal.id),"reason":str(request.data.get("reason",""))[:500]})
+        return Response(JournalEntrySerializer(reversal).data, status=201)
