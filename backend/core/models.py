@@ -396,3 +396,85 @@ class JournalLine(models.Model):
             models.CheckConstraint(condition=(models.Q(debit_amount__gt=0, credit_amount=0) | models.Q(credit_amount__gt=0, debit_amount=0)), name="ck_journal_line_one_side"),
         ]
         indexes = [models.Index(fields=["account", "entry"])]
+
+
+class InventoryItem(models.Model):
+    class Category(models.TextChoices):
+        MEDICINE = "MEDICINE", "Medicine"
+        CONSUMABLE = "CONSUMABLE", "Clinical consumable"
+        DEVICE = "DEVICE", "Medical device"
+        GENERAL = "GENERAL", "General stock"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="inventory_items")
+    sku = models.CharField(max_length=48)
+    name = models.CharField(max_length=180)
+    category = models.CharField(max_length=20, choices=Category.choices, default=Category.GENERAL)
+    base_unit = models.CharField(max_length=32)
+    reorder_level = models.DecimalField(max_digits=16, decimal_places=3, default=0)
+    requires_prescription = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "sku"], name="uq_inventory_item_facility_sku")]
+        indexes = [models.Index(fields=["facility", "category", "active"])]
+
+
+class StockLocation(models.Model):
+    class LocationType(models.TextChoices):
+        MAIN_STORE = "MAIN_STORE", "Main store"
+        PHARMACY = "PHARMACY", "Pharmacy"
+        WARD = "WARD", "Ward"
+        LABORATORY = "LABORATORY", "Laboratory"
+        OTHER = "OTHER", "Other"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="stock_locations")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=120)
+    location_type = models.CharField(max_length=20, choices=LocationType.choices, default=LocationType.OTHER)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_stock_location_facility_code")]
+
+
+class StockBatch(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="stock_batches")
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="batches")
+    batch_number = models.CharField(max_length=80)
+    expiry_date = models.DateField(null=True, blank=True)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=2)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "item", "batch_number"], name="uq_stock_batch_item_number")]
+        indexes = [models.Index(fields=["facility", "item", "expiry_date"])]
+
+
+class StockMovement(models.Model):
+    class Direction(models.TextChoices):
+        IN = "IN", "Stock in"
+        OUT = "OUT", "Stock out"
+    class MovementType(models.TextChoices):
+        RECEIPT = "RECEIPT", "Goods receipt"
+        ISSUE = "ISSUE", "Issue"
+        TRANSFER_IN = "TRANSFER_IN", "Transfer in"
+        TRANSFER_OUT = "TRANSFER_OUT", "Transfer out"
+        ADJUSTMENT_IN = "ADJUSTMENT_IN", "Positive adjustment"
+        ADJUSTMENT_OUT = "ADJUSTMENT_OUT", "Negative adjustment"
+        WASTAGE = "WASTAGE", "Wastage"
+        RETURN = "RETURN", "Return"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="stock_movements")
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="stock_movements")
+    batch = models.ForeignKey(StockBatch, on_delete=models.PROTECT, related_name="movements")
+    location = models.ForeignKey(StockLocation, on_delete=models.PROTECT, related_name="movements")
+    direction = models.CharField(max_length=8, choices=Direction.choices)
+    movement_type = models.CharField(max_length=20, choices=MovementType.choices)
+    quantity = models.DecimalField(max_digits=16, decimal_places=3)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=2)
+    reference_type = models.CharField(max_length=60, blank=True)
+    reference_id = models.CharField(max_length=100, blank=True)
+    reason = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="stock_movements")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(quantity__gt=0), name="ck_stock_movement_quantity_positive")]
+        indexes = [models.Index(fields=["facility", "item", "location", "-created_at"]), models.Index(fields=["batch", "location", "-created_at"])]
