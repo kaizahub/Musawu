@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView, InventoryItemListCreateView, StockLocationListCreateView, StockReceiptView, StockIssueView, StockTransferView, StockBalanceView, MedicationOrderListCreateView, IssueMedicationOrderView, ReviewMedicationAllergiesView, DispenseMedicationView, WardListCreateView, BedListCreateView, AdmissionListCreateView, DischargeAdmissionView, TransferAdmissionView, InvoiceListCreateView, IssueInvoiceView, VoidInvoiceView, PatientPaymentListCreateView, PaymentRefundListCreateView
+from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView, InventoryItemListCreateView, StockLocationListCreateView, StockReceiptView, StockIssueView, StockTransferView, StockBalanceView, MedicationOrderListCreateView, IssueMedicationOrderView, ReviewMedicationAllergiesView, DispenseMedicationView, WardListCreateView, BedListCreateView, AdmissionListCreateView, DischargeAdmissionView, TransferAdmissionView, InvoiceListCreateView, IssueInvoiceView, VoidInvoiceView, PatientPaymentListCreateView, PaymentRefundListCreateView, InsuranceProviderListCreateView, InsurancePolicyListCreateView, InsuranceClaimListCreateView, SubmitInsuranceClaimView, DecideInsuranceClaimView, InsuranceSettlementListCreateView
 
 urlpatterns = [
     path("facilities/", MyFacilitiesView.as_view(), name="my-facilities"),
@@ -23,6 +23,12 @@ urlpatterns = [
     path("billing/invoices/<uuid:pk>/void/", VoidInvoiceView.as_view(), name="billing-invoice-void"),
     path("billing/payments/", PatientPaymentListCreateView.as_view(), name="billing-payments"),
     path("billing/refunds/", PaymentRefundListCreateView.as_view(), name="billing-refunds"),
+    path("insurance/providers/", InsuranceProviderListCreateView.as_view(), name="insurance-providers"),
+    path("insurance/policies/", InsurancePolicyListCreateView.as_view(), name="insurance-policies"),
+    path("insurance/claims/", InsuranceClaimListCreateView.as_view(), name="insurance-claims"),
+    path("insurance/claims/<uuid:pk>/submit/", SubmitInsuranceClaimView.as_view(), name="insurance-claim-submit"),
+    path("insurance/claims/<uuid:pk>/decision/", DecideInsuranceClaimView.as_view(), name="insurance-claim-decision"),
+    path("insurance/settlements/", InsuranceSettlementListCreateView.as_view(), name="insurance-settlements"),
     path("finance/accounts/", ChartOfAccountListCreateView.as_view(), name="chart-of-accounts"),
     path("finance/periods/", AccountingPeriodListCreateView.as_view(), name="accounting-periods"),
     path("finance/periods/<uuid:pk>/close/", CloseAccountingPeriodView.as_view(), name="accounting-period-close"),
