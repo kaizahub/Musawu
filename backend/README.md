@@ -60,6 +60,10 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `POST /api/v1/inventory/issues/` — issue stock only when the selected batch/location has sufficient balance.
 - `POST /api/v1/inventory/transfers/` — transfer stock atomically between facility locations.
 - `GET /api/v1/inventory/stock/` — view batch/location balances, stock value and reorder alerts.
+- `GET/POST /api/v1/pharmacy/prescriptions/` — read medication orders or create a clinician prescription.
+- `POST /api/v1/pharmacy/prescriptions/{uuid}/issue/` — issue a draft prescription by its prescribing clinician.
+- `POST /api/v1/pharmacy/prescriptions/{uuid}/allergy-review/` — pharmacist records the allergy review and notes.
+- `POST /api/v1/pharmacy/dispenses/` — dispense against an issued prescription, decrementing batch stock transactionally.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
