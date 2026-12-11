@@ -603,3 +603,84 @@ class BedTransfer(models.Model):
     reason = models.TextField()
     transferred_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     transferred_at = models.DateTimeField(auto_now_add=True)
+
+
+class Invoice(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        ISSUED = "ISSUED", "Issued"
+        PARTIALLY_PAID = "PARTIALLY_PAID", "Partially paid"
+        PAID = "PAID", "Paid"
+        VOID = "VOID", "Void"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="invoices")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="invoices")
+    invoice_number = models.CharField(max_length=64)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_invoices")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "invoice_number"], name="uq_invoice_facility_number")]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
+
+
+class InvoiceLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="lines")
+    service_code = models.CharField(max_length=60, blank=True)
+    description = models.CharField(max_length=240)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    unit_price = models.DecimalField(max_digits=18, decimal_places=2)
+    line_total = models.DecimalField(max_digits=20, decimal_places=2)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="ck_invoice_line_qty_positive"),
+            models.CheckConstraint(condition=models.Q(unit_price__gte=0), name="ck_invoice_line_price_nonnegative"),
+            models.CheckConstraint(condition=models.Q(line_total__gte=0), name="ck_invoice_line_total_nonnegative"),
+        ]
+
+
+class PatientPayment(models.Model):
+    class Method(models.TextChoices):
+        CASH = "CASH", "Cash"
+        MOBILE_MONEY = "MOBILE_MONEY", "Mobile money"
+        CARD = "CARD", "Card"
+        BANK_TRANSFER = "BANK_TRANSFER", "Bank transfer"
+        INSURANCE = "INSURANCE", "Insurance"
+        OTHER = "OTHER", "Other"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="patient_payments")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
+    receipt_number = models.CharField(max_length=64)
+    idempotency_key = models.CharField(max_length=100)
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    method = models.CharField(max_length=20, choices=Method.choices)
+    reference = models.CharField(max_length=120, blank=True)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="received_patient_payments")
+    received_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "receipt_number"], name="uq_payment_facility_receipt"),
+            models.UniqueConstraint(fields=["facility", "idempotency_key"], name="uq_payment_facility_idempotency"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_patient_payment_positive"),
+        ]
+        indexes = [models.Index(fields=["facility", "-received_at"]), models.Index(fields=["invoice", "-received_at"])]
+
+
+class PaymentRefund(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="payment_refunds")
+    payment = models.ForeignKey(PatientPayment, on_delete=models.PROTECT, related_name="refunds")
+    refund_number = models.CharField(max_length=64)
+    amount = models.DecimalField(max_digits=20, decimal_places=2)
+    reason = models.TextField()
+    refunded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="issued_payment_refunds")
+    refunded_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "refund_number"], name="uq_refund_facility_number"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_payment_refund_positive"),
+        ]
