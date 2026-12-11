@@ -435,3 +435,91 @@ class PaymentRefundSerializer(serializers.ModelSerializer):
         if not attrs.get("reason", "").strip():
             raise serializers.ValidationError({"reason": "A refund reason is required."})
         return attrs
+
+
+from .models import InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement
+
+class InsuranceProviderSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InsuranceProvider
+        fields = ["id", "name", "provider_code", "contact_email", "contact_phone", "active", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class InsurancePolicySerializer(serializers.ModelSerializer):
+    provider_name = serializers.CharField(source="provider.name", read_only=True)
+    patient_name = serializers.SerializerMethodField()
+    class Meta:
+        model = InsurancePolicy
+        fields = ["id", "provider", "provider_name", "policy_number", "member_number", "patient",
+                  "patient_name", "valid_from", "valid_to", "coverage_limit", "active", "notes", "created_at"]
+        read_only_fields = ["id", "created_at", "provider_name", "patient_name"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request:
+            provider = attrs.get("provider", getattr(self.instance, "provider", None))
+            patient = attrs.get("patient", getattr(self.instance, "patient", None))
+            if provider and provider.facility_id != request.facility.id:
+                raise serializers.ValidationError({"provider": "Provider belongs to another facility."})
+            if patient and patient.facility_id != request.facility.id:
+                raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        start = attrs.get("valid_from", getattr(self.instance, "valid_from", None))
+        end = attrs.get("valid_to", getattr(self.instance, "valid_to", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"valid_to": "Policy end date cannot precede its start date."})
+        limit = attrs.get("coverage_limit", getattr(self.instance, "coverage_limit", None))
+        if limit is not None and limit < 0:
+            raise serializers.ValidationError({"coverage_limit": "Coverage limit cannot be negative."})
+        return attrs
+
+
+class InsuranceClaimSerializer(serializers.ModelSerializer):
+    provider_name = serializers.CharField(source="policy.provider.name", read_only=True)
+    policy_number = serializers.CharField(source="policy.policy_number", read_only=True)
+    settled_amount = serializers.SerializerMethodField()
+    outstanding_approved = serializers.SerializerMethodField()
+    class Meta:
+        model = InsuranceClaim
+        fields = ["id", "claim_number", "policy", "provider_name", "policy_number", "invoice",
+                  "status", "claimed_amount", "approved_amount", "settled_amount", "outstanding_approved",
+                  "submitted_at", "decision_at", "insurer_reference", "decision_notes", "created_at"]
+        read_only_fields = ["id", "status", "approved_amount", "settled_amount", "outstanding_approved",
+                            "submitted_at", "decision_at", "created_at", "insurer_reference", "decision_notes",
+                            "provider_name", "policy_number"]
+    def get_settled_amount(self, obj):
+        return sum((x.amount for x in obj.settlements.all()), Decimal("0.00"))
+    def get_outstanding_approved(self, obj):
+        return obj.approved_amount - self.get_settled_amount(obj)
+    def validate(self, attrs):
+        request = self.context.get("request")
+        policy = attrs.get("policy", getattr(self.instance, "policy", None))
+        invoice = attrs.get("invoice", getattr(self.instance, "invoice", None))
+        amount = attrs.get("claimed_amount", getattr(self.instance, "claimed_amount", None))
+        if request and policy and (policy.facility_id != request.facility.id or invoice and invoice.facility_id != request.facility.id):
+            raise serializers.ValidationError("Policy and invoice must belong to this facility.")
+        if policy and invoice and policy.patient_id != invoice.patient_id:
+            raise serializers.ValidationError({"policy": "Policy holder must match the invoice patient."})
+        if amount is not None and amount <= 0:
+            raise serializers.ValidationError({"claimed_amount": "Claim amount must be greater than zero."})
+        if self.instance and self.instance.status != InsuranceClaim.Status.DRAFT:
+            raise serializers.ValidationError("Only draft claims can be edited.")
+        if policy and (not policy.active or policy.valid_from > timezone.localdate() or policy.valid_to and policy.valid_to < timezone.localdate()):
+            raise serializers.ValidationError({"policy": "Policy is inactive or outside its validity dates."})
+        return attrs
+
+
+class InsuranceClaimSettlementSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InsuranceClaimSettlement
+        fields = ["id", "claim", "settlement_number", "amount", "method", "reference", "received_at", "created_at"]
+        read_only_fields = ["id", "received_at", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        claim = attrs["claim"]
+        if request and claim.facility_id != request.facility.id:
+            raise serializers.ValidationError({"claim": "Claim belongs to another facility."})
+        if attrs["amount"] <= 0:
+            raise serializers.ValidationError({"amount": "Settlement must be greater than zero."})
+        return attrs
