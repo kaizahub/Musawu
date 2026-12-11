@@ -1,3 +1,4 @@
+import uuid
 from rest_framework.permissions import BasePermission
 from .models import Membership, RolePermission
 
@@ -6,6 +7,10 @@ class FacilityAccess(BasePermission):
     def has_permission(self, request, view):
         facility_id = request.headers.get("X-Facility-ID")
         if not facility_id:
+            return False
+        try:
+            facility_id = uuid.UUID(facility_id)
+        except (ValueError, TypeError, AttributeError):
             return False
         membership = Membership.objects.filter(
             facility_id=facility_id, user=request.user, status=Membership.Status.ACTIVE,
