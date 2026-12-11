@@ -1287,8 +1287,6 @@ class DecideLeaveRequestView(FacilityScopedView, APIView):
             obj.status, obj.reviewed_by, obj.reviewed_at = decision, request.user, timezone.now()
             obj.review_notes = str(request.data.get("review_notes", "")).strip()
             obj.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_notes"])
-            if decision == LeaveRequest.Status.APPROVED:
-                EmployeeProfile.objects.filter(pk=obj.employee_id, facility=request.facility).update(employment_status=EmployeeProfile.Status.ON_LEAVE)
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="HR_LEAVE_DECIDED", resource_type="LeaveRequest", resource_id=str(obj.id), metadata={"decision": decision})
         return Response(LeaveRequestSerializer(obj).data)
 
