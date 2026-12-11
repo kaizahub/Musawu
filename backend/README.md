@@ -98,3 +98,17 @@ The current implementation is a backend workflow foundation. It does not yet pro
 Invoice line totals are calculated server-side from quantity × unit price. Payment amounts cannot exceed the net outstanding invoice balance. Refunds reduce the net amount paid and update the invoice balance/status. All workflows are facility-scoped, permission-controlled and audited.
 
 **Accounting boundary:** these endpoints currently maintain the operational billing subledger. They do not yet automatically post invoices, receipts or refunds to the general ledger. That requires facility-approved revenue, receivable, cash/bank, tax and refund account mappings plus controlled journal posting and reconciliation. Do not treat the billing subledger alone as a completed statutory accounting integration.
+
+
+## Insurance claims API
+
+Insurance records are facility-scoped and require the corresponding `INSURANCE.*` permissions. The `INSURANCE_OFFICER` role is seeded with operational permissions; claim decision authority is deliberately not granted by default and must be delegated by a facility administrator.
+
+- `GET/POST /api/v1/insurance/providers/` — payer/provider directory.
+- `GET/POST /api/v1/insurance/policies/` — patient policy/member records; supports `?patient=<uuid>`.
+- `GET/POST /api/v1/insurance/claims/` — draft claims; supports `?status=<status>`.
+- `POST /api/v1/insurance/claims/{id}/submit/` — submit a draft claim.
+- `POST /api/v1/insurance/claims/{id}/decision/` — record ACCEPTED, PARTIALLY_APPROVED or REJECTED payer decisions, including approved amount and reference.
+- `GET/POST /api/v1/insurance/settlements/` — record payer remittances; supports `?claim=<uuid>`.
+
+Claim submission checks policy validity. Decisions enforce consistent approved amounts. Settlement records are transactional and cannot exceed the approved outstanding claim amount. Claim and settlement actions create audit events. This is an internal workflow foundation only: it does not connect to insurer clearinghouses, validate eligibility with an external payer, submit electronic claims, or automatically post insurer receivables/cash to the general ledger. Reconciliation and facility-approved account mappings remain required.
