@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
@@ -249,3 +249,57 @@ class DoubleEntryAccountingTests(TestCase):
             {}, format="json", **self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "CLOSED")
+
+
+class InventoryControlTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="storekeeper", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="STORE_MANAGER", name="Store manager")
+        codes = ["INVENTORY.ITEM.READ", "INVENTORY.ITEM.MANAGE", "INVENTORY.LOCATION.READ",
+            "INVENTORY.LOCATION.MANAGE", "INVENTORY.STOCK.READ", "INVENTORY.STOCK.RECEIVE",
+            "INVENTORY.STOCK.ISSUE", "INVENTORY.STOCK.TRANSFER"]
+        for code in codes:
+            perm = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=perm)
+        self.facility = Facility.objects.create(code="inventory-unit", name="Inventory Unit", facility_type="GENERAL_HOSPITAL")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.item = InventoryItem.objects.create(facility=self.facility, sku="AMOX-500",
+            name="Amoxicillin 500 mg", category="MEDICINE", base_unit="capsule", reorder_level="20")
+        self.store = StockLocation.objects.create(facility=self.facility, code="MAIN", name="Main store", location_type="MAIN_STORE")
+        self.pharmacy = StockLocation.objects.create(facility=self.facility, code="PHARM", name="Pharmacy", location_type="PHARMACY")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_receipt_issue_and_transfer_preserve_stock_balance(self):
+        received = self.client.post("/api/v1/inventory/receipts/", {
+            "item": str(self.item.id), "location": str(self.store.id), "batch_number": "BATCH-001",
+            "expiry_date": "2027-12-31", "unit_cost": "100.00", "quantity": "100"
+        }, format="json", **self.headers)
+        self.assertEqual(received.status_code, 201)
+        batch_id = received.data["batch_id"]
+        issued = self.client.post("/api/v1/inventory/issues/", {
+            "batch": batch_id, "location": str(self.store.id), "quantity": "10", "reason": "Synthetic issue"
+        }, format="json", **self.headers)
+        self.assertEqual(issued.status_code, 200)
+        transferred = self.client.post("/api/v1/inventory/transfers/", {
+            "batch": batch_id, "from_location": str(self.store.id), "to_location": str(self.pharmacy.id),
+            "quantity": "30", "reason": "Replenish pharmacy"
+        }, format="json", **self.headers)
+        self.assertEqual(transferred.status_code, 200)
+        balances = self.client.get("/api/v1/inventory/stock/", **self.headers)
+        self.assertEqual(balances.status_code, 200)
+        quantities = {row["location"]: row["quantity"] for row in balances.data["rows"]}
+        self.assertEqual(quantities["Main store"], "60.000")
+        self.assertEqual(quantities["Pharmacy"], "30.000")
+
+    def test_issue_cannot_create_negative_stock(self):
+        received = self.client.post("/api/v1/inventory/receipts/", {
+            "item": str(self.item.id), "location": str(self.store.id), "batch_number": "BATCH-002",
+            "unit_cost": "50.00", "quantity": "5"
+        }, format="json", **self.headers)
+        response = self.client.post("/api/v1/inventory/issues/", {
+            "batch": received.data["batch_id"], "location": str(self.store.id), "quantity": "6"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(StockMovement.objects.filter(batch_id=received.data["batch_id"], direction="OUT").count(), 0)
