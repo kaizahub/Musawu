@@ -55,6 +55,11 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `GET /api/v1/finance/reports/income-statement/?from=YYYY-MM-DD&to=YYYY-MM-DD` — revenue, expenses and surplus/deficit from posted journals.
 - `GET /api/v1/finance/reports/balance-sheet/?as_of=YYYY-MM-DD` — assets, liabilities, equity and current earnings from posted journals.
 - `POST /api/v1/finance/periods/{uuid}/close/` — close an open period only after all draft journals are resolved.
+- `GET/POST /api/v1/inventory/items/` and `GET/POST /api/v1/inventory/locations/` — manage facility inventory catalogue and stock locations.
+- `POST /api/v1/inventory/receipts/` — receive a batch with expiry date, quantity and unit cost.
+- `POST /api/v1/inventory/issues/` — issue stock only when the selected batch/location has sufficient balance.
+- `POST /api/v1/inventory/transfers/` — transfer stock atomically between facility locations.
+- `GET /api/v1/inventory/stock/` — view batch/location balances, stock value and reorder alerts.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
