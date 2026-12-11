@@ -30,3 +30,64 @@ class FacilityIsolationTests(TestCase):
     def test_user_cannot_read_foreign_patient_by_id(self):
         response = self.client.get(f"/api/v1/patients/{self.patient_b.id}/", HTTP_X_FACILITY_ID=str(self.a.id))
         self.assertEqual(response.status_code, 404)
+
+
+class ClinicalWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="clinician", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="CLINICIAN", name="Clinician")
+        codes = [
+            "CLINICAL.ENCOUNTER.READ", "CLINICAL.ENCOUNTER.CREATE",
+            "CLINICAL.ENCOUNTER.UPDATE", "CLINICAL.ENCOUNTER.SIGN",
+            "CLINICAL.ALLERGY.READ", "CLINICAL.ALLERGY.CREATE",
+            "CLINICAL.OBSERVATION.READ", "CLINICAL.OBSERVATION.CREATE",
+        ]
+        for code in codes:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="clinical-unit", name="Clinical Unit", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="C-001",
+            given_name="Synthetic", family_name="Patient")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_clinician_can_create_and_sign_own_encounter(self):
+        response = self.client.post("/api/v1/clinical/encounters/", {
+            "patient": str(self.patient.id), "chief_complaint": "Synthetic test complaint",
+            "history_present_illness": "Synthetic history"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201)
+        encounter_id = response.data["id"]
+        signed = self.client.post(f"/api/v1/clinical/encounters/{encounter_id}/sign/", {}, format="json", **self.headers)
+        self.assertEqual(signed.status_code, 200)
+        self.assertEqual(signed.data["status"], "SIGNED")
+
+    def test_signed_encounter_cannot_be_edited(self):
+        created = self.client.post("/api/v1/clinical/encounters/", {
+            "patient": str(self.patient.id), "chief_complaint": "Synthetic complaint"
+        }, format="json", **self.headers)
+        encounter_id = created.data["id"]
+        self.client.post(f"/api/v1/clinical/encounters/{encounter_id}/sign/", {}, format="json", **self.headers)
+        changed = self.client.patch(f"/api/v1/clinical/encounters/{encounter_id}/", {
+            "assessment": "Attempted change"
+        }, format="json", **self.headers)
+        self.assertEqual(changed.status_code, 400)
+
+    def test_vital_sign_observation_is_saved_and_audited(self):
+        response = self.client.post("/api/v1/clinical/observations/", {
+            "patient": str(self.patient.id), "code": "PULSE", "display_name": "Pulse",
+            "value": "72", "unit": "bpm"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(AuditEvent.objects.filter(action="CLINICAL_OBSERVATION_RECORDED").exists())
+
+    def test_allergy_cannot_be_created_for_another_facility_patient(self):
+        other = Facility.objects.create(code="other-clinic", name="Other Clinic", facility_type="CLINIC")
+        foreign_patient = Patient.objects.create(facility=other, medical_record_number="X-001",
+            given_name="Foreign", family_name="Patient")
+        response = self.client.post("/api/v1/clinical/allergies/", {
+            "patient": str(foreign_patient.id), "allergen": "Penicillin", "severity": "SEVERE"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
