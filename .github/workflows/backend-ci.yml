@@ -1,0 +1,47 @@
+name: Backend checks
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Generate initial development migrations
+        working-directory: backend
+        run: python manage.py makemigrations core
+        env:
+          DJANGO_DEBUG: "true"
+      - name: Apply migrations
+        working-directory: backend
+        run: python manage.py migrate
+        env:
+          DJANGO_DEBUG: "true"
+      - name: Seed roles and permissions
+        working-directory: backend
+        run: python manage.py seed_roles
+        env:
+          DJANGO_DEBUG: "true"
+      - name: Run tests
+        working-directory: backend
+        run: python manage.py test
+        env:
+          DJANGO_DEBUG: "true"
