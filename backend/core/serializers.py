@@ -236,3 +236,59 @@ class StockTransferSerializer(serializers.Serializer):
         if attrs["from_location"] == attrs["to_location"]:
             raise serializers.ValidationError("Source and destination locations must be different.")
         return attrs
+
+
+from .models import MedicationOrder, MedicationOrderLine, MedicationDispense
+
+class MedicationOrderLineSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    class Meta:
+        model = MedicationOrderLine
+        fields = ["id", "item", "item_name", "dose", "route", "frequency", "duration_days",
+                  "quantity_prescribed", "quantity_dispensed", "instructions"]
+        read_only_fields = ["id", "quantity_dispensed", "item_name"]
+
+
+class MedicationOrderSerializer(serializers.ModelSerializer):
+    lines = MedicationOrderLineSerializer(many=True)
+    patient_name = serializers.SerializerMethodField()
+    class Meta:
+        model = MedicationOrder
+        fields = ["id", "prescription_number", "patient", "patient_name", "encounter", "status",
+                  "clinical_notes", "allergy_reviewed_by", "allergy_reviewed_at", "allergy_review_notes",
+                  "prescriber", "issued_at", "created_at", "lines"]
+        read_only_fields = ["id", "status", "allergy_reviewed_by", "allergy_reviewed_at",
+                            "allergy_review_notes", "prescriber", "issued_at", "created_at", "patient_name"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient = attrs.get("patient")
+        encounter = attrs.get("encounter")
+        if request and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        if encounter and (encounter.facility_id != request.facility.id or encounter.patient_id != patient.id):
+            raise serializers.ValidationError({"encounter": "Encounter must match this facility and patient."})
+        lines = attrs.get("lines", [])
+        if not lines:
+            raise serializers.ValidationError({"lines": "At least one medication is required."})
+        for line in lines:
+            item = line["item"]
+            if request and item.facility_id != request.facility.id:
+                raise serializers.ValidationError({"lines": "Every medicine must belong to this facility."})
+            if item.category != InventoryItem.Category.MEDICINE or not item.active:
+                raise serializers.ValidationError({"lines": f"{item.name} is not an active medicine item."})
+        return attrs
+    def create(self, validated_data):
+        lines = validated_data.pop("lines")
+        order = MedicationOrder.objects.create(**validated_data)
+        MedicationOrderLine.objects.bulk_create([MedicationOrderLine(order=order, **line) for line in lines])
+        return order
+
+
+class MedicationDispenseSerializer(serializers.Serializer):
+    order_line = serializers.UUIDField()
+    batch = serializers.UUIDField()
+    location = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
+    instructions_given = serializers.BooleanField(default=True)
