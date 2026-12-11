@@ -739,7 +739,7 @@ class NursingWorkflowTests(TestCase):
         self.assertEqual(not_given.status_code, 400)
 
 
-from .models import FinancialAccountMapping
+from .models import FinancialAccountMapping, Invoice
 from .accounting_services import post_source_event
 
 class AutomaticAccountingTests(TestCase):
