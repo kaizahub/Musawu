@@ -215,3 +215,104 @@ class ClinicalObservation(models.Model):
     notes = models.TextField(blank=True)
     class Meta:
         indexes = [models.Index(fields=["facility", "patient", "-observed_at"]), models.Index(fields=["encounter", "code"])]
+
+class LabTestDefinition(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="lab_test_definitions")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=160)
+    specimen_type = models.CharField(max_length=80)
+    default_unit = models.CharField(max_length=40, blank=True)
+    reference_range = models.CharField(max_length=160, blank=True)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_lab_test_facility_code")]
+        indexes = [models.Index(fields=["facility", "active", "name"])]
+
+
+class LabOrder(models.Model):
+    class Priority(models.TextChoices):
+        ROUTINE = "ROUTINE", "Routine"
+        URGENT = "URGENT", "Urgent"
+        STAT = "STAT", "Immediate"
+    class Status(models.TextChoices):
+        ORDERED = "ORDERED", "Ordered"
+        PART_COLLECTED = "PART_COLLECTED", "Partially collected"
+        COLLECTED = "COLLECTED", "Collected"
+        IN_PROCESS = "IN_PROCESS", "In process"
+        PART_VERIFIED = "PART_VERIFIED", "Partially verified"
+        VERIFIED = "VERIFIED", "Verified"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="lab_orders")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="lab_orders")
+    encounter = models.ForeignKey(Encounter, null=True, blank=True, on_delete=models.PROTECT, related_name="lab_orders")
+    ordered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="placed_lab_orders")
+    priority = models.CharField(max_length=20, choices=Priority.choices, default=Priority.ROUTINE)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.ORDERED)
+    clinical_notes = models.TextField(blank=True)
+    ordered_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "status", "-ordered_at"]), models.Index(fields=["patient", "-ordered_at"])]
+
+
+class LabOrderTest(models.Model):
+    class Status(models.TextChoices):
+        ORDERED = "ORDERED", "Ordered"
+        COLLECTED = "COLLECTED", "Collected"
+        IN_PROCESS = "IN_PROCESS", "In process"
+        RESULTED = "RESULTED", "Result entered"
+        VERIFIED = "VERIFIED", "Verified"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(LabOrder, on_delete=models.PROTECT, related_name="tests")
+    test_definition = models.ForeignKey(LabTestDefinition, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ORDERED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "test_definition"], name="uq_lab_order_test")]
+
+
+class LabSpecimen(models.Model):
+    class Status(models.TextChoices):
+        COLLECTED = "COLLECTED", "Collected"
+        RECEIVED = "RECEIVED", "Received by laboratory"
+        REJECTED = "REJECTED", "Rejected"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="lab_specimens")
+    order = models.ForeignKey(LabOrder, on_delete=models.PROTECT, related_name="specimens")
+    accession_number = models.CharField(max_length=64)
+    specimen_type = models.CharField(max_length=80)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.COLLECTED)
+    collected_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="collected_specimens")
+    collected_at = models.DateTimeField(default=timezone.now)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="received_specimens")
+    received_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "accession_number"], name="uq_lab_specimen_accession")]
+        indexes = [models.Index(fields=["facility", "status", "-collected_at"])]
+
+
+class LabResult(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        ENTERED = "ENTERED", "Entered"
+        VERIFIED = "VERIFIED", "Verified"
+        AMENDED = "AMENDED", "Amended"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="lab_results")
+    order_test = models.ForeignKey(LabOrderTest, on_delete=models.PROTECT, related_name="results")
+    specimen = models.ForeignKey(LabSpecimen, null=True, blank=True, on_delete=models.PROTECT, related_name="results")
+    result_value = models.TextField()
+    unit = models.CharField(max_length=40, blank=True)
+    reference_range = models.CharField(max_length=160, blank=True)
+    abnormal_flag = models.CharField(max_length=20, blank=True)
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default="ENTERED")
+    entered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="entered_lab_results")
+    entered_at = models.DateTimeField(auto_now_add=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="verified_lab_results")
+    verified_at = models.DateTimeField(null=True, blank=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "status", "-entered_at"])]
