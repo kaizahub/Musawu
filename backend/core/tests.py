@@ -165,7 +165,7 @@ class DoubleEntryAccountingTests(TestCase):
         self.user = User.objects.create_user(username="accountant", password="Strong-Test-Password-42")
         self.role = Role.objects.create(code="ACCOUNTANT", name="Accountant")
         codes = ["FINANCE.ACCOUNT.READ", "FINANCE.ACCOUNT.MANAGE", "FINANCE.PERIOD.READ",
-            "FINANCE.PERIOD.MANAGE", "FINANCE.JOURNAL.READ", "FINANCE.JOURNAL.CREATE",
+            "FINANCE.PERIOD.MANAGE", "FINANCE.PERIOD.CLOSE", "FINANCE.JOURNAL.READ", "FINANCE.JOURNAL.CREATE",
             "FINANCE.JOURNAL.POST", "FINANCE.REPORT.READ"]
         for code in codes:
             perm = Permission.objects.create(code=code, description=code)
@@ -200,6 +200,9 @@ class DoubleEntryAccountingTests(TestCase):
         income = self.client.get("/api/v1/finance/reports/income-statement/?from=2026-01-01&to=2026-12-31", **self.headers)
         self.assertEqual(income.data["revenue"], "1000.00")
         self.assertEqual(income.data["net_surplus_or_deficit"], "1000.00")
+        balance_sheet = self.client.get("/api/v1/finance/reports/balance-sheet/?as_of=2026-12-31", **self.headers)
+        self.assertEqual(balance_sheet.status_code, 200)
+        self.assertTrue(balance_sheet.data["balanced"])
 
     def test_unbalanced_journal_cannot_be_posted(self):
         created = self.client.post("/api/v1/finance/journals/", {
@@ -231,3 +234,18 @@ class DoubleEntryAccountingTests(TestCase):
         posted = self.client.post(f"/api/v1/finance/journals/{created.data['id']}/post/",
             {}, format="json", **self.headers)
         self.assertEqual(posted.status_code, 400)
+
+
+    def test_accounting_period_cannot_close_with_draft_journals(self):
+        JournalEntry.objects.create(facility=self.facility, period=self.period, entry_number="DRAFT-1",
+            entry_date="2026-12-11", description="Unresolved draft", created_by=self.user)
+        response = self.client.post(f"/api/v1/finance/periods/{self.period.id}/close/",
+            {}, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(AccountingPeriod.objects.get(pk=self.period.id).status, "OPEN")
+
+    def test_accounting_period_can_close_when_no_draft_journals_remain(self):
+        response = self.client.post(f"/api/v1/finance/periods/{self.period.id}/close/",
+            {}, format="json", **self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "CLOSED")
