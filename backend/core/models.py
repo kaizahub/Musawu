@@ -422,6 +422,147 @@ class FinancialAccountMapping(models.Model):
         indexes = [models.Index(fields=["facility", "active"], name="core_fam_fac_active_idx")]
 
 
+class EmployeeProfile(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        ON_LEAVE = "ON_LEAVE", "On leave"
+        SUSPENDED = "SUSPENDED", "Suspended"
+        ENDED = "ENDED", "Employment ended"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="employees")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="employee_profiles")
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.PROTECT, related_name="employees")
+    employee_number = models.CharField(max_length=60)
+    given_name = models.CharField(max_length=100)
+    family_name = models.CharField(max_length=100)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    designation = models.CharField(max_length=120)
+    employment_status = models.CharField(max_length=16, choices=Status.choices, default=Status.ACTIVE)
+    hire_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    professional_registration = models.CharField(max_length=120, blank=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_employee_profiles")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "employee_number"], name="uq_employee_fac_number")]
+        indexes = [models.Index(fields=["facility", "employment_status"])]
+
+
+class EmploymentContract(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        ACTIVE = "ACTIVE", "Active"
+        ENDED = "ENDED", "Ended"
+    class PayFrequency(models.TextChoices):
+        MONTHLY = "MONTHLY", "Monthly"
+        WEEKLY = "WEEKLY", "Weekly"
+        DAILY = "DAILY", "Daily"
+        HOURLY = "HOURLY", "Hourly"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="employment_contracts")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="contracts")
+    contract_number = models.CharField(max_length=64)
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    pay_frequency = models.CharField(max_length=12, choices=PayFrequency.choices, default=PayFrequency.MONTHLY)
+    base_pay = models.DecimalField(max_digits=18, decimal_places=2)
+    currency_code = models.CharField(max_length=3, default="UGX")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="approved_employment_contracts")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_employment_contracts")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "contract_number"], name="uq_contract_fac_number"), models.CheckConstraint(condition=models.Q(base_pay__gte=0), name="ck_contract_pay_nonnegative"), models.CheckConstraint(condition=models.Q(end_date__isnull=True) | models.Q(end_date__gte=models.F("start_date")), name="ck_contract_dates_valid")]
+
+
+class WorkShift(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="work_shifts")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=100)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    grace_minutes = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_shift_fac_code")]
+
+
+class ShiftAssignment(models.Model):
+    class Status(models.TextChoices):
+        SCHEDULED = "SCHEDULED", "Scheduled"
+        CANCELLED = "CANCELLED", "Cancelled"
+        COMPLETED = "COMPLETED", "Completed"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="shift_assignments")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="shift_assignments")
+    shift = models.ForeignKey(WorkShift, on_delete=models.PROTECT, related_name="assignments")
+    shift_date = models.DateField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.SCHEDULED)
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_shift_assignments")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["employee", "shift", "shift_date"], name="uq_employee_shift_date")]
+        indexes = [models.Index(fields=["facility", "shift_date", "status"])]
+
+
+class AttendanceRecord(models.Model):
+    class Status(models.TextChoices):
+        PRESENT = "PRESENT", "Present"
+        LATE = "LATE", "Late"
+        ABSENT = "ABSENT", "Absent"
+        ON_LEAVE = "ON_LEAVE", "On leave"
+        PARTIAL = "PARTIAL", "Partial attendance"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="attendance_records")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="attendance_records")
+    assignment = models.ForeignKey(ShiftAssignment, null=True, blank=True, on_delete=models.PROTECT, related_name="attendance_records")
+    attendance_date = models.DateField()
+    check_in = models.DateTimeField(null=True, blank=True)
+    check_out = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PRESENT)
+    notes = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_attendance")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["employee", "attendance_date", "assignment"], name="uq_employee_attendance_shift")]
+        indexes = [models.Index(fields=["facility", "attendance_date", "status"])]
+
+
+class LeaveRequest(models.Model):
+    class LeaveType(models.TextChoices):
+        ANNUAL = "ANNUAL", "Annual"
+        SICK = "SICK", "Sick"
+        MATERNITY = "MATERNITY", "Maternity"
+        PATERNITY = "PATERNITY", "Paternity"
+        COMPASSIONATE = "COMPASSIONATE", "Compassionate"
+        UNPAID = "UNPAID", "Unpaid"
+        OTHER = "OTHER", "Other"
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="leave_requests")
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="leave_requests")
+    leave_type = models.CharField(max_length=16, choices=LeaveType.choices)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    reason = models.TextField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="reviewed_leave_requests")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(end_date__gte=models.F("start_date")), name="ck_leave_dates_valid")]
+        indexes = [models.Index(fields=["facility", "status", "start_date"])]
+
+
 class InventoryItem(models.Model):
     class Category(models.TextChoices):
         MEDICINE = "MEDICINE", "Medicine"
