@@ -447,7 +447,7 @@ class EmployeeProfile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["facility", "employee_number"], name="uq_employee_fac_number")]
-        indexes = [models.Index(fields=["facility", "employment_status"])]
+        indexes = [models.Index(fields=["facility", "employment_status"], name="core_employ_facilit_54c1e2_idx")]
 
 
 class EmploymentContract(models.Model):
@@ -506,7 +506,7 @@ class ShiftAssignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["employee", "shift", "shift_date"], name="uq_employee_shift_date")]
-        indexes = [models.Index(fields=["facility", "shift_date", "status"])]
+        indexes = [models.Index(fields=["facility", "shift_date", "status"], name="core_shift_facilit_1e2b1a_idx")]
 
 
 class AttendanceRecord(models.Model):
@@ -529,7 +529,7 @@ class AttendanceRecord(models.Model):
     recorded_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["employee", "attendance_date", "assignment"], name="uq_employee_attendance_shift")]
-        indexes = [models.Index(fields=["facility", "attendance_date", "status"])]
+        indexes = [models.Index(fields=["facility", "attendance_date", "status"], name="core_att_fac_date_status_idx")]
 
 
 class LeaveRequest(models.Model):
@@ -560,7 +560,7 @@ class LeaveRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(end_date__gte=models.F("start_date")), name="ck_leave_dates_valid")]
-        indexes = [models.Index(fields=["facility", "status", "start_date"])]
+        indexes = [models.Index(fields=["facility", "status", "start_date"], name="core_leave_fac_status_idx")]
 
 
 class InventoryItem(models.Model):
