@@ -363,7 +363,7 @@ class MedicationDispensingTests(TestCase):
 
         self.client.force_authenticate(self.pharmacist)
         dispense_payload = {"order_line": line_id, "batch": str(self.batch.id),
-            "location": str(self.location.id), "quantity": "6", "instructions_given": True}
+            "location": str(self.location.id), "quantity": "6"}
         blocked = self.client.post("/api/v1/pharmacy/dispenses/", dispense_payload,
             format="json", **self.headers)
         self.assertEqual(blocked.status_code, 400)
