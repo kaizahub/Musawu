@@ -39,9 +39,15 @@ Build a modular hospital information system for outpatient and inpatient facilit
 
 ### Phase 3 — Finance and operations
 - Configurable price lists, invoices, receipts, refunds and reconciliation.
+- Double-entry general ledger, chart of accounts, fiscal years, periods, cost centres and journal posting/reversal controls.
+- Accounts receivable/payable, supplier bills, purchase orders, goods receipts and bank reconciliation.
 - Payment provider integration through server-side verified callbacks.
-- Procurement, suppliers, stock counts, payroll/accounting exports and reporting.
-- Separation of duties for refunds, write-offs and financial approvals.
+- Batch/expiry-aware inventory valuation, stock counts, consumption and approved write-offs.
+- Separation of duties for refunds, write-offs, journal posting and financial approvals.
+- Auditor workspace with one-click evidence packs, exception registers and immutable export history.
+- PDF, DOCX, XLSX and CSV document generation through private, permission-checked export jobs.
+
+The first database foundation for this phase is in `database/migrations/20261211_001_enterprise_finance_analytics.sql`. It is not yet a complete accounting application: domain APIs, workflows, reconciliation engines, accountant-approved accounting policies and automated tests remain required.
 
 ### Phase 4 — Interoperability and patient access
 - Standards-based interfaces where appropriate (e.g. HL7 FHIR).
@@ -50,8 +56,10 @@ Build a modular hospital information system for outpatient and inpatient facilit
 - Insurance and referral integrations subject to partner agreements.
 
 ### Phase 5 — Advanced analytics and AI
-- Begin with descriptive operational analytics and data-quality monitoring.
-- Any clinical decision support requires a defined intended use, representative validation, clinician oversight, explainability, monitoring, incident handling and applicable regulatory review.
+- Build role- and facility-scoped operational and financial dashboards from governed source data.
+- Deliver trial balance, P&L, balance sheet, cash flow, receivables/payables ageing, stock valuation and audit exception packs from posted ledger data.
+- Add descriptive, diagnostic and predictive business intelligence with visible assumptions, data coverage and uncertainty.
+- Add clinical safety alerts and governed decision support only after a defined intended use, representative validation, clinician oversight, explainability, monitoring, incident handling and applicable regulatory review.
 - Do not use a generative model as an autonomous diagnostic or prescribing authority.
 
 ## 4. Non-negotiable security controls
