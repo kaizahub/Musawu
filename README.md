@@ -4,6 +4,8 @@ Musawu is being developed as a modular, secure hospital information platform. Th
 
 ## Current milestone
 
+The repository now also contains an enterprise finance and audit database migration. It introduces double-entry accounting foundations, controlled journal posting/reversal, supplier and purchasing structures, bank reconciliation structures, audit/export job tracking, and core finance/stock reporting views. See [Finance, audit and management intelligence](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md).
+
 - Responsive hospital operations dashboard.
 - Synthetic patient directory and registration.
 - Appointment scheduling and status tracking.
@@ -59,4 +61,4 @@ Musawu/
 
 ## Next engineering milestones
 
-See [Production roadmap](docs/PRODUCTION_ROADMAP.md) and [database schema](database/schema.sql).
+See [Production roadmap](docs/PRODUCTION_ROADMAP.md), [finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md), [base database schema](database/schema.sql), and [enterprise finance migration](database/migrations/20261211_001_enterprise_finance_analytics.sql).
