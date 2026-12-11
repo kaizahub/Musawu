@@ -337,3 +337,102 @@ class AdmissionSerializer(serializers.ModelSerializer):
         if patient and Admission.objects.filter(patient=patient, status=Admission.Status.ADMITTED).exists():
             raise serializers.ValidationError({"patient": "Patient already has an active admission."})
         return attrs
+
+
+from .models import Invoice, InvoiceLine, PatientPayment, PaymentRefund
+
+class InvoiceLineInputSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InvoiceLine
+        fields = ["id", "service_code", "description", "quantity", "unit_price", "line_total"]
+        read_only_fields = ["id", "line_total"]
+    def validate_quantity(self, value):
+        if value <= 0: raise serializers.ValidationError("Quantity must be greater than zero.")
+        return value
+    def validate_unit_price(self, value):
+        if value < 0: raise serializers.ValidationError("Unit price cannot be negative.")
+        return value
+
+
+class InvoiceSerializer(serializers.ModelSerializer):
+    lines = InvoiceLineInputSerializer(many=True)
+    patient_name = serializers.SerializerMethodField()
+    subtotal = serializers.SerializerMethodField()
+    paid_total = serializers.SerializerMethodField()
+    refunded_total = serializers.SerializerMethodField()
+    balance_due = serializers.SerializerMethodField()
+    class Meta:
+        model = Invoice
+        fields = ["id", "invoice_number", "patient", "patient_name", "issued_at", "due_date", "status",
+                  "notes", "lines", "subtotal", "paid_total", "refunded_total", "balance_due", "created_at"]
+        read_only_fields = ["id", "status", "issued_at", "created_at", "patient_name", "subtotal", "paid_total", "refunded_total", "balance_due"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def get_subtotal(self, obj):
+        return sum((line.line_total for line in obj.lines.all()), Decimal("0.00"))
+    def get_paid_total(self, obj):
+        return sum((p.amount for p in obj.payments.all()), Decimal("0.00"))
+    def get_refunded_total(self, obj):
+        return sum((r.amount for p in obj.payments.all() for r in p.refunds.all()), Decimal("0.00"))
+    def get_balance_due(self, obj):
+        return self.get_subtotal(obj) - self.get_paid_total(obj)
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient = attrs.get("patient")
+        if request and patient and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient must belong to the selected facility."})
+        if self.instance and self.instance.status != Invoice.Status.DRAFT:
+            raise serializers.ValidationError("Only draft invoices can be edited.")
+        if not attrs.get("lines") and not (self.instance and self.instance.lines.exists()):
+            raise serializers.ValidationError({"lines": "At least one invoice line is required."})
+        return attrs
+    def create(self, validated_data):
+        lines = validated_data.pop("lines")
+        invoice = Invoice.objects.create(**validated_data)
+        for line in lines:
+            quantity, price = line["quantity"], line["unit_price"]
+            line["line_total"] = (quantity * price).quantize(Decimal("0.01"))
+            InvoiceLine.objects.create(invoice=invoice, **line)
+        return invoice
+    def update(self, instance, validated_data):
+        lines = validated_data.pop("lines", None)
+        for key, value in validated_data.items(): setattr(instance, key, value)
+        instance.save()
+        if lines is not None:
+            instance.lines.all().delete()
+            for line in lines:
+                line["line_total"] = (line["quantity"] * line["unit_price"]).quantize(Decimal("0.01"))
+                InvoiceLine.objects.create(invoice=instance, **line)
+        return instance
+
+
+class PatientPaymentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PatientPayment
+        fields = ["id", "invoice", "receipt_number", "idempotency_key", "amount", "method", "reference", "received_at"]
+        read_only_fields = ["id", "received_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        invoice = attrs["invoice"]
+        if request and invoice.facility_id != request.facility.id:
+            raise serializers.ValidationError({"invoice": "Invoice belongs to another facility."})
+        if invoice.status not in {Invoice.Status.ISSUED, Invoice.Status.PARTIALLY_PAID}:
+            raise serializers.ValidationError({"invoice": "Payments require an issued, unpaid or partially paid invoice."})
+        if attrs["amount"] <= 0:
+            raise serializers.ValidationError({"amount": "Payment must be greater than zero."})
+        return attrs
+
+
+class PaymentRefundSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PaymentRefund
+        fields = ["id", "payment", "refund_number", "amount", "reason", "refunded_at"]
+        read_only_fields = ["id", "refunded_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        payment = attrs["payment"]
+        if request and payment.facility_id != request.facility.id:
+            raise serializers.ValidationError({"payment": "Payment belongs to another facility."})
+        if not attrs.get("reason", "").strip():
+            raise serializers.ValidationError({"reason": "A refund reason is required."})
+        return attrs
