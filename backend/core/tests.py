@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
@@ -315,3 +315,65 @@ class InventoryControlTests(TestCase):
             "batch": received.data["batch_id"], "location": str(self.store.id), "quantity": "1"
         }, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
+
+
+class MedicationDispensingTests(TestCase):
+    def setUp(self):
+        self.clinician = User.objects.create_user(username="prescriber", password="Strong-Test-Password-42")
+        self.pharmacist = User.objects.create_user(username="dispensing-pharmacist", password="Strong-Test-Password-42")
+        self.clinician_role = Role.objects.create(code="CLINICIAN", name="Clinician")
+        self.pharmacist_role = Role.objects.create(code="PHARMACIST", name="Pharmacist")
+        for code in ["CLINICAL.MEDICATION.CREATE", "CLINICAL.MEDICATION.ISSUE"]:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.clinician_role, permission=permission)
+        for code in ["PHARMACY.ORDER.READ", "PHARMACY.ORDER.ALLERGY_REVIEW", "PHARMACY.DISPENSE.CREATE"]:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.pharmacist_role, permission=permission)
+        self.facility = Facility.objects.create(code="pharmacy-unit", name="Pharmacy Unit", facility_type="GENERAL_HOSPITAL")
+        Membership.objects.create(facility=self.facility, user=self.clinician, role=self.clinician_role)
+        Membership.objects.create(facility=self.facility, user=self.pharmacist, role=self.pharmacist_role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="RX-001",
+            given_name="Synthetic", family_name="Patient")
+        self.medicine = InventoryItem.objects.create(facility=self.facility, sku="PARA-500",
+            name="Paracetamol 500 mg", category="MEDICINE", base_unit="tablet", reorder_level="10", requires_prescription=True)
+        self.location = StockLocation.objects.create(facility=self.facility, code="PHARM-RX", name="Dispensary", location_type="PHARMACY")
+        self.batch = StockBatch.objects.create(facility=self.facility, item=self.medicine,
+            batch_number="RX-BATCH-01", expiry_date="2027-12-31", unit_cost="20.00")
+        StockMovement.objects.create(facility=self.facility, item=self.medicine, batch=self.batch,
+            location=self.location, direction="IN", movement_type="RECEIPT", quantity="20",
+            unit_cost="20.00", created_by=self.clinician)
+        self.client = APIClient()
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_prescription_requires_review_and_dispense_decrements_stock(self):
+        self.client.force_authenticate(self.clinician)
+        created = self.client.post("/api/v1/pharmacy/prescriptions/", {
+            "prescription_number": "RX-2026-001", "patient": str(self.patient.id),
+            "clinical_notes": "Synthetic test prescription",
+            "lines": [{"item": str(self.medicine.id), "dose": "500 mg", "route": "Oral",
+                "frequency": "As prescribed", "duration_days": 3, "quantity_prescribed": "6",
+                "instructions": "Synthetic test instructions"}]
+        }, format="json", **self.headers)
+        self.assertEqual(created.status_code, 201)
+        order_id = created.data["id"]
+        line_id = created.data["lines"][0]["id"]
+        issued = self.client.post(f"/api/v1/pharmacy/prescriptions/{order_id}/issue/",
+            {}, format="json", **self.headers)
+        self.assertEqual(issued.status_code, 200)
+
+        self.client.force_authenticate(self.pharmacist)
+        dispense_payload = {"order_line": line_id, "batch": str(self.batch.id),
+            "location": str(self.location.id), "quantity": "6", "instructions_given": True}
+        blocked = self.client.post("/api/v1/pharmacy/dispenses/", dispense_payload,
+            format="json", **self.headers)
+        self.assertEqual(blocked.status_code, 400)
+
+        review = self.client.post(f"/api/v1/pharmacy/prescriptions/{order_id}/allergy-review/",
+            {"review_notes": "Synthetic allergy record review completed; pharmacist confirmation recorded."},
+            format="json", **self.headers)
+        self.assertEqual(review.status_code, 200)
+        dispensed = self.client.post("/api/v1/pharmacy/dispenses/", dispense_payload,
+            format="json", **self.headers)
+        self.assertEqual(dispensed.status_code, 201)
+        self.assertEqual(dispensed.data["order_status"], "DISPENSED")
+        self.assertEqual(StockMovement.objects.filter(batch=self.batch, direction="OUT").count(), 1)
