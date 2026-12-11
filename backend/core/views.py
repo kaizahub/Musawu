@@ -65,6 +65,20 @@ class FacilityDocumentExportView(FacilityScopedView, APIView):
         return response
 
 
+
+class PatientRegisterExportView(FacilityDocumentExportView):
+    def get(self, request, *args, **kwargs):
+        return super().get(request, "patients")
+
+class InvoiceRegisterExportView(FacilityDocumentExportView):
+    def get(self, request, *args, **kwargs):
+        return super().get(request, "invoices")
+
+class StaffDirectoryExportView(FacilityDocumentExportView):
+    def get(self, request, *args, **kwargs):
+        return super().get(request, "staff")
+
+
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
     serializer_class = PatientSerializer
     required_permissions_by_method = {"GET": "PATIENT.READ", "POST": "PATIENT.REGISTER"}
