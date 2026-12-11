@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
@@ -158,3 +158,76 @@ class LaboratoryWorkflowTests(TestCase):
         response = self.client.post(f"/api/v1/laboratory/results/{result.id}/verify/",
             {}, format="json", **self.headers)
         self.assertEqual(response.status_code, 403)
+
+
+class DoubleEntryAccountingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="accountant", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="ACCOUNTANT", name="Accountant")
+        codes = ["FINANCE.ACCOUNT.READ", "FINANCE.ACCOUNT.MANAGE", "FINANCE.PERIOD.READ",
+            "FINANCE.PERIOD.MANAGE", "FINANCE.JOURNAL.READ", "FINANCE.JOURNAL.CREATE",
+            "FINANCE.JOURNAL.POST", "FINANCE.REPORT.READ"]
+        for code in codes:
+            perm = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=perm)
+        self.facility = Facility.objects.create(code="finance-unit", name="Finance Unit", facility_type="GENERAL_HOSPITAL")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.cash = ChartOfAccount.objects.create(facility=self.facility, code="1000", name="Cash at bank", account_type="ASSET")
+        self.revenue = ChartOfAccount.objects.create(facility=self.facility, code="4000", name="Patient service revenue", account_type="REVENUE")
+        self.period = AccountingPeriod.objects.create(facility=self.facility, name="FY2026",
+            start_date="2026-01-01", end_date="2026-12-31")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_balanced_journal_posts_and_flows_into_reports(self):
+        created = self.client.post("/api/v1/finance/journals/", {
+            "entry_number": "JV-2026-0001", "period": str(self.period.id),
+            "entry_date": "2026-12-11", "description": "Synthetic patient service revenue",
+            "lines": [
+                {"account": str(self.cash.id), "debit_amount": "1000.00", "credit_amount": "0.00"},
+                {"account": str(self.revenue.id), "debit_amount": "0.00", "credit_amount": "1000.00"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(created.status_code, 201)
+        posted = self.client.post(f"/api/v1/finance/journals/{created.data['id']}/post/",
+            {}, format="json", **self.headers)
+        self.assertEqual(posted.status_code, 200)
+        self.assertEqual(posted.data["status"], "POSTED")
+        trial = self.client.get("/api/v1/finance/reports/trial-balance/?from=2026-01-01&to=2026-12-31", **self.headers)
+        self.assertEqual(trial.status_code, 200)
+        self.assertTrue(trial.data["balanced"])
+        income = self.client.get("/api/v1/finance/reports/income-statement/?from=2026-01-01&to=2026-12-31", **self.headers)
+        self.assertEqual(income.data["revenue"], "1000.00")
+        self.assertEqual(income.data["net_surplus_or_deficit"], "1000.00")
+
+    def test_unbalanced_journal_cannot_be_posted(self):
+        created = self.client.post("/api/v1/finance/journals/", {
+            "entry_number": "JV-2026-0002", "period": str(self.period.id),
+            "entry_date": "2026-12-11", "description": "Unbalanced synthetic journal",
+            "lines": [
+                {"account": str(self.cash.id), "debit_amount": "1000.00", "credit_amount": "0.00"},
+                {"account": str(self.revenue.id), "debit_amount": "0.00", "credit_amount": "900.00"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(created.status_code, 201)
+        posted = self.client.post(f"/api/v1/finance/journals/{created.data['id']}/post/",
+            {}, format="json", **self.headers)
+        self.assertEqual(posted.status_code, 400)
+        self.assertEqual(JournalEntry.objects.get(pk=created.data["id"]).status, "DRAFT")
+
+    def test_journal_cannot_be_posted_to_closed_period(self):
+        self.period.status = AccountingPeriod.Status.CLOSED
+        self.period.save()
+        created = self.client.post("/api/v1/finance/journals/", {
+            "entry_number": "JV-2026-0003", "period": str(self.period.id),
+            "entry_date": "2026-12-11", "description": "Closed period journal",
+            "lines": [
+                {"account": str(self.cash.id), "debit_amount": "100.00", "credit_amount": "0.00"},
+                {"account": str(self.revenue.id), "debit_amount": "0.00", "credit_amount": "100.00"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(created.status_code, 201)
+        posted = self.client.post(f"/api/v1/finance/journals/{created.data['id']}/post/",
+            {}, format="json", **self.headers)
+        self.assertEqual(posted.status_code, 400)
