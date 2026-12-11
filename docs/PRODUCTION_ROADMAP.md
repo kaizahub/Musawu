@@ -122,7 +122,7 @@ Before live deployment, obtain qualified legal and privacy advice on applicable 
 - Chart of accounts, accounting periods, double-entry journal entries, posting and basic financial statements.
 - Patient invoices, invoice lines, payments, refunds, facility scoping, audit events and payment idempotency.
 
-The latest successful PostgreSQL 16 CI run executed the backend checks and tests using a PostgreSQL service. The insurance workflow adds automated lifecycle and facility/patient consistency tests. Continue to treat this as development validation, not a substitute for production database operations, security testing or clinical acceptance.
+The latest successful PostgreSQL 16 CI run executed backend checks, migrations, role seeding and tests, including nursing workflows. Automatic accounting mapping and source-event posting have since been added; their own PostgreSQL CI run must pass before that layer is considered verified. Continue to treat CI as development validation, not a substitute for production database operations, security testing or clinical acceptance.
 
 ### Release gates — no shortcuts
 
