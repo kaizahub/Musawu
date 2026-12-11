@@ -643,6 +643,9 @@ class ReviewMedicationAllergiesView(FacilityScopedView, APIView):
             if not order: raise NotFound()
             if order.status not in {MedicationOrder.Status.ISSUED, MedicationOrder.Status.PARTIALLY_DISPENSED}:
                 raise ValidationError("Only issued medication orders can undergo pharmacy review.")
+            if order.prescriber_id == request.user.id:
+                from rest_framework.exceptions import PermissionDenied
+                raise PermissionDenied("The prescribing clinician cannot perform the independent pharmacy allergy review.")
             order.allergy_reviewed_by = request.user
             order.allergy_reviewed_at = timezone.now()
             order.allergy_review_notes = notes
