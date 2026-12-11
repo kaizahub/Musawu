@@ -436,3 +436,72 @@ class InpatientWorkflowTests(TestCase):
         self.bed2.refresh_from_db()
         self.assertEqual(self.bed2.status, Bed.Status.AVAILABLE)
         self.assertEqual(discharged.data["status"], "DISCHARGED")
+
+
+from .models import Invoice, InvoiceLine, PatientPayment, PaymentRefund
+
+class RevenueCycleTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="cashier-billing", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="CASHIER_BILLING", name="Billing cashier")
+        codes = ["BILLING.INVOICE.READ","BILLING.INVOICE.CREATE","BILLING.INVOICE.ISSUE",
+                 "BILLING.PAYMENT.READ","BILLING.PAYMENT.RECEIVE","BILLING.REFUND.READ","BILLING.REFUND.CREATE"]
+        for code in codes:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="billing-unit", name="Billing Unit", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="BILL-001",
+            given_name="Synthetic", family_name="Billing")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def create_and_issue_invoice(self):
+        response = self.client.post("/api/v1/billing/invoices/", {
+            "invoice_number": "INV-SYN-001", "patient": str(self.patient.id),
+            "notes": "Synthetic test invoice", "lines": [
+                {"service_code": "CONSULT", "description": "Synthetic consultation", "quantity": "1", "unit_price": "50000.00"},
+                {"service_code": "LAB", "description": "Synthetic laboratory service", "quantity": "2", "unit_price": "10000.00"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201, response.data)
+        issued = self.client.post(f"/api/v1/billing/invoices/{response.data['id']}/issue/", {}, format="json", **self.headers)
+        self.assertEqual(issued.status_code, 200, issued.data)
+        return issued.data
+
+    def test_invoice_payment_idempotency_and_refund(self):
+        invoice = self.create_and_issue_invoice()
+        self.assertEqual(str(invoice["subtotal"]), "70000.00")
+        payment_data = {"invoice": invoice["id"], "receipt_number": "RCT-SYN-001", "idempotency_key": "test-payment-001",
+                        "amount": "40000.00", "method": "CASH", "reference": "Synthetic"}
+        first = self.client.post("/api/v1/billing/payments/", payment_data, format="json", **self.headers)
+        self.assertEqual(first.status_code, 201, first.data)
+        repeated = self.client.post("/api/v1/billing/payments/", payment_data, format="json", **self.headers)
+        self.assertEqual(repeated.status_code, 200, repeated.data)
+        self.assertEqual(PatientPayment.objects.filter(facility=self.facility).count(), 1)
+        refund = self.client.post("/api/v1/billing/refunds/", {
+            "payment": first.data["id"], "refund_number": "REF-SYN-001", "amount": "10000.00",
+            "reason": "Synthetic test refund"
+        }, format="json", **self.headers)
+        self.assertEqual(refund.status_code, 201, refund.data)
+        invoice_detail = self.client.get("/api/v1/billing/invoices/", **self.headers)
+        self.assertEqual(invoice_detail.status_code, 200)
+        self.assertEqual(str(invoice_detail.data["results"][0]["paid_total"]), "30000.00")
+        self.assertEqual(str(invoice_detail.data["results"][0]["balance_due"]), "40000.00")
+
+    def test_payment_cannot_exceed_balance_and_refund_cannot_exceed_payment(self):
+        invoice = self.create_and_issue_invoice()
+        too_much = self.client.post("/api/v1/billing/payments/", {
+            "invoice": invoice["id"], "receipt_number": "RCT-SYN-002", "idempotency_key": "test-payment-002",
+            "amount": "80000.00", "method": "CASH"
+        }, format="json", **self.headers)
+        self.assertEqual(too_much.status_code, 400)
+        payment = PatientPayment.objects.create(facility=self.facility, invoice_id=invoice["id"],
+            receipt_number="RCT-SYN-003", idempotency_key="direct-test-payment", amount="20000.00",
+            method="CASH", received_by=self.user)
+        too_much_refund = self.client.post("/api/v1/billing/refunds/", {
+            "payment": str(payment.id), "refund_number": "REF-SYN-002", "amount": "25000.00",
+            "reason": "Synthetic excessive refund"
+        }, format="json", **self.headers)
+        self.assertEqual(too_much_refund.status_code, 400)
