@@ -600,3 +600,72 @@ class InsuranceWorkflowTests(TestCase):
             "invoice": str(other_invoice.id), "claimed_amount": "100.00"
         }, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
+
+
+from .models import Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, StockLocation, StockBatch, StockMovement
+
+class ProcurementWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="procurement-officer", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="PROCUREMENT_TEST", name="Procurement test role")
+        permissions = ["PROCUREMENT.SUPPLIER.READ", "PROCUREMENT.SUPPLIER.MANAGE", "PROCUREMENT.PO.READ",
+            "PROCUREMENT.PO.CREATE", "PROCUREMENT.PO.APPROVE", "PROCUREMENT.GRN.READ", "PROCUREMENT.GRN.RECEIVE"]
+        for code in permissions:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="procurement-test", name="Procurement Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.supplier = Supplier.objects.create(facility=self.facility, supplier_code="SUP-SYN-01", name="Synthetic Medical Supplier")
+        self.item = InventoryItem.objects.create(facility=self.facility, sku="SYN-GLOVE", name="Synthetic examination gloves",
+            category="CONSUMABLE", base_unit="box")
+        self.location = StockLocation.objects.create(facility=self.facility, code="MAIN", name="Main store")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def create_approved_order(self):
+        response = self.client.post("/api/v1/procurement/purchase-orders/", {
+            "order_number": "PO-SYN-001", "supplier": str(self.supplier.id),
+            "notes": "Synthetic test order", "lines": [
+                {"item": str(self.item.id), "description": "Synthetic gloves", "quantity_ordered": "10.000", "unit_cost": "2500.00"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201, response.data)
+        order_id = response.data["id"]
+        approved = self.client.post(f"/api/v1/procurement/purchase-orders/{order_id}/approve/", {}, format="json", **self.headers)
+        self.assertEqual(approved.status_code, 200, approved.data)
+        return order_id, approved.data["lines"][0]["id"]
+
+    def test_partial_goods_receipts_update_stock_and_complete_order(self):
+        order_id, line_id = self.create_approved_order()
+        first = self.client.post("/api/v1/procurement/goods-receipts/", {
+            "purchase_order": order_id, "location": str(self.location.id), "receipt_number": "GRN-SYN-001",
+            "supplier_delivery_reference": "DEL-SYN-001", "lines": [
+                {"purchase_order_line": line_id, "quantity_received": "4.000", "batch_number": "BATCH-SYN-01"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(first.status_code, 201, first.data)
+        order = PurchaseOrder.objects.get(pk=order_id)
+        self.assertEqual(order.status, PurchaseOrder.Status.PARTIALLY_RECEIVED)
+        second = self.client.post("/api/v1/procurement/goods-receipts/", {
+            "purchase_order": order_id, "location": str(self.location.id), "receipt_number": "GRN-SYN-002",
+            "lines": [
+                {"purchase_order_line": line_id, "quantity_received": "6.000", "batch_number": "BATCH-SYN-02"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(second.status_code, 201, second.data)
+        order.refresh_from_db()
+        self.assertEqual(order.status, PurchaseOrder.Status.RECEIVED)
+        self.assertEqual(StockMovement.objects.filter(facility=self.facility, movement_type="RECEIPT").count(), 2)
+        self.assertEqual(sum(x.quantity for x in StockMovement.objects.filter(facility=self.facility, item=self.item)), Decimal("10.000"))
+
+    def test_receipt_cannot_exceed_ordered_quantity(self):
+        order_id, line_id = self.create_approved_order()
+        response = self.client.post("/api/v1/procurement/goods-receipts/", {
+            "purchase_order": order_id, "location": str(self.location.id), "receipt_number": "GRN-SYN-OVER",
+            "lines": [
+                {"purchase_order_line": line_id, "quantity_received": "11.000", "batch_number": "BATCH-SYN-OVER"}
+            ]
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(GoodsReceipt.objects.filter(purchase_order_id=order_id).count(), 0)
