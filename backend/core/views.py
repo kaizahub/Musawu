@@ -31,7 +31,7 @@ class FacilityDocumentExportView(APIView):
     permission_classes = [IsAuthenticated]
     dataset = None
     def get(self, request, *args, **kwargs):
-        dataset = self.dataset
+        dataset = kwargs.get("dataset") or self.dataset
         from rest_framework.exceptions import PermissionDenied, ValidationError
         import uuid
         try:
