@@ -19,7 +19,8 @@ Set a long random `DJANGO_SECRET_KEY` in `.env`. For a quick local smoke test, r
 ```powershell
 python manage.py makemigrations core
 python manage.py migrate
-python manage.py seed_roles\npython manage.py createsuperuser
+python manage.py seed_roles
+python manage.py seed_chart_of_accounts --facility <FACILITY_UUID>\npython manage.py createsuperuser
 python manage.py test
 python manage.py runserver
 ```
