@@ -52,8 +52,8 @@ class Migration(migrations.Migration):
             ("facility", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="medication_administrations", to="core.facility")),
             ("order_line", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="administrations", to="core.medicationorderline")),
         ]),
-        migrations.AddIndex(model_name="nursingcareplan", index=models.Index(fields=["facility","patient","status"], name="core_nurse_plan_fac_patient_idx")),
-        migrations.AddIndex(model_name="nursingnote", index=models.Index(fields=["facility","patient","-recorded_at"], name="core_nurse_note_fac_patient_idx")),
+        migrations.AddIndex(model_name="nursingcareplan", index=models.Index(fields=["facility","patient","status"], name="core_ncp_fac_pat_st_idx")),
+        migrations.AddIndex(model_name="nursingnote", index=models.Index(fields=["facility","patient","-recorded_at"], name="core_nn_fac_pat_dt_idx")),
         migrations.AddConstraint(model_name="medicationadministration", constraint=models.UniqueConstraint(fields=("order_line","scheduled_at"), name="uq_mar_orderline_schedule")),
         migrations.AddIndex(model_name="medicationadministration", index=models.Index(fields=["facility","scheduled_at","status"], name="core_mar_fac_schedule_idx")),
     ]
