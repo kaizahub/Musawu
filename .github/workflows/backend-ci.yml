@@ -30,6 +30,12 @@ jobs:
         run: python manage.py makemigrations core
         env:
           DJANGO_DEBUG: "true"
+      - name: Preserve generated migration for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: musawu-core-migrations
+          path: backend/core/migrations/*.py
+          if-no-files-found: error
       - name: Apply migrations
         working-directory: backend
         run: python manage.py migrate
