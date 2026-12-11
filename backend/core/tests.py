@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
@@ -91,3 +91,70 @@ class ClinicalWorkflowTests(TestCase):
             "patient": str(foreign_patient.id), "allergen": "Penicillin", "severity": "SEVERE"
         }, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
+
+
+class LaboratoryWorkflowTests(TestCase):
+    def setUp(self):
+        self.lab_role = Role.objects.create(code="LAB_TECH", name="Laboratory professional")
+        permissions = ["LAB.ORDER.READ", "LAB.ORDER.CREATE", "LAB.SPECIMEN.READ",
+            "LAB.SPECIMEN.COLLECT", "LAB.SPECIMEN.RECEIVE", "LAB.RESULT.READ",
+            "LAB.RESULT.ENTER", "LAB.RESULT.VERIFY"]
+        for code in permissions:
+            perm = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.lab_role, permission=perm)
+        self.facility = Facility.objects.create(code="lab-unit", name="Laboratory Unit", facility_type="GENERAL_HOSPITAL")
+        self.entering_user = User.objects.create_user(username="lab-entry", password="Strong-Test-Password-42")
+        self.verifying_user = User.objects.create_user(username="lab-verifier", password="Strong-Test-Password-42")
+        Membership.objects.create(facility=self.facility, user=self.entering_user, role=self.lab_role)
+        Membership.objects.create(facility=self.facility, user=self.verifying_user, role=self.lab_role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="LAB-001",
+            given_name="Synthetic", family_name="Laboratory Patient")
+        self.test_definition = LabTestDefinition.objects.create(facility=self.facility, code="CBC",
+            name="Full blood count", specimen_type="EDTA_BLOOD", default_unit="10^9/L")
+        self.client = APIClient()
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_lab_order_specimen_result_and_independent_verification(self):
+        self.client.force_authenticate(self.entering_user)
+        order_response = self.client.post("/api/v1/laboratory/orders/", {
+            "patient": str(self.patient.id), "priority": "ROUTINE",
+            "test_definition_ids": [str(self.test_definition.id)]
+        }, format="json", **self.headers)
+        self.assertEqual(order_response.status_code, 201)
+        order_id = order_response.data["id"]
+        test_id = order_response.data["tests"][0]["id"]
+
+        specimen_response = self.client.post("/api/v1/laboratory/specimens/", {
+            "order": order_id, "accession_number": "ACC-0001", "specimen_type": "EDTA_BLOOD"
+        }, format="json", **self.headers)
+        self.assertEqual(specimen_response.status_code, 201)
+        specimen_id = specimen_response.data["id"]
+
+        received = self.client.post(f"/api/v1/laboratory/specimens/{specimen_id}/receive/",
+            {}, format="json", **self.headers)
+        self.assertEqual(received.status_code, 200)
+
+        result_response = self.client.post("/api/v1/laboratory/results/", {
+            "order_test": test_id, "specimen": specimen_id, "result_value": "Synthetic result",
+            "unit": "10^9/L", "reference_range": "See validated laboratory reference"
+        }, format="json", **self.headers)
+        self.assertEqual(result_response.status_code, 201)
+        result_id = result_response.data["id"]
+
+        self.client.force_authenticate(self.verifying_user)
+        verified = self.client.post(f"/api/v1/laboratory/results/{result_id}/verify/",
+            {}, format="json", **self.headers)
+        self.assertEqual(verified.status_code, 200)
+        self.assertEqual(verified.data["status"], "VERIFIED")
+        self.assertTrue(AuditEvent.objects.filter(action="LAB_RESULT_VERIFIED").exists())
+
+    def test_result_cannot_be_verified_by_the_person_who_entered_it(self):
+        self.client.force_authenticate(self.entering_user)
+        # A result cannot be verified by its own author; the API enforces independent review.
+        order = LabOrder.objects.create(facility=self.facility, patient=self.patient, ordered_by=self.entering_user)
+        order_test = order.tests.create(test_definition=self.test_definition)
+        result = LabResult.objects.create(facility=self.facility, order_test=order_test,
+            result_value="Synthetic", entered_by=self.entering_user)
+        response = self.client.post(f"/api/v1/laboratory/results/{result.id}/verify/",
+            {}, format="json", **self.headers)
+        self.assertEqual(response.status_code, 403)
