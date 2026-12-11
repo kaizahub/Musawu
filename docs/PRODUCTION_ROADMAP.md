@@ -122,7 +122,7 @@ Before live deployment, obtain qualified legal and privacy advice on applicable 
 - Chart of accounts, accounting periods, double-entry journal entries, posting and basic financial statements.
 - Patient invoices, invoice lines, payments, refunds, facility scoping, audit events and payment idempotency.
 
-The latest successful SQLite CI run executed **23 tests**, checked migration consistency, applied all seven core migrations and seeded 11 roles with 64 permissions. It did not exercise PostgreSQL. The newly changed workflow runs against PostgreSQL 16; do not treat that validation as passed until the corresponding GitHub Actions run reports success.
+The latest successful PostgreSQL 16 CI run executed the backend checks and tests using a PostgreSQL service. The insurance workflow adds automated lifecycle and facility/patient consistency tests. Continue to treat this as development validation, not a substitute for production database operations, security testing or clinical acceptance.
 
 ### Release gates — no shortcuts
 
