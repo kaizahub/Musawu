@@ -115,9 +115,11 @@ class EncounterDetailView(FacilityScopedView, generics.RetrieveUpdateAPIView):
     def get_queryset(self):
         return Encounter.objects.filter(facility=self.request.facility).select_related("patient")
     def perform_update(self, serializer):
+        from rest_framework.exceptions import ValidationError, PermissionDenied
         if serializer.instance.status != Encounter.Status.OPEN:
-            from rest_framework.exceptions import ValidationError
             raise ValidationError("Only open encounters can be edited. Signed records require a formal amendment workflow.")
+        if serializer.instance.clinician_id != self.request.user.id:
+            raise PermissionDenied("Only the assigned clinician may edit this encounter.")
         obj = serializer.save()
         AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="CLINICAL_ENCOUNTER_UPDATED", resource_type="Encounter", resource_id=str(obj.id))
 
