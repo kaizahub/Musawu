@@ -857,7 +857,7 @@ class DocumentExportTests(TestCase):
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
         for fmt, content_type in expected.items():
-            response = self.client.get(reverse("facility-document-export", kwargs={"dataset": "patients"}) + f"?format={fmt}", **self.headers)
+            response = self.client.get(reverse("export-patients") + f"?format={fmt}", **self.headers)
             self.assertEqual(response.status_code, 200, response.content[:1000])
             self.assertEqual(response["Content-Type"], content_type)
             self.assertTrue(len(response.content) > 100)
@@ -865,5 +865,5 @@ class DocumentExportTests(TestCase):
         self.assertEqual(AuditEvent.objects.filter(facility=self.facility, action="DATA_EXPORT_GENERATED").count(), 3)
 
     def test_export_requires_dataset_permission(self):
-        response = self.client.get(reverse("facility-document-export", kwargs={"dataset": "invoices"}) + "?format=xlsx", **self.headers)
+        response = self.client.get(reverse("export-invoices") + "?format=xlsx", **self.headers)
         self.assertEqual(response.status_code, 403, response.content[:1000])
