@@ -35,9 +35,14 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `GET/POST /api/v1/patients/` — search/register patients.
 - `GET/PATCH /api/v1/patients/{uuid}/` — read/update patient demographics.
 - `GET/POST /api/v1/appointments/` — list/create appointments.
+- `GET/POST /api/v1/clinical/encounters/` — list/create clinical encounters (optional `?patient=<uuid>`).
+- `GET/PATCH /api/v1/clinical/encounters/{uuid}/` — read/update an open encounter.
+- `POST /api/v1/clinical/encounters/{uuid}/sign/` — sign an encounter as its assigned clinician; signed records are locked.
+- `GET/POST /api/v1/clinical/allergies/` — list/record patient allergies (optional patient filter).
+- `GET/POST /api/v1/clinical/observations/` — list/record vital signs and observations (optional patient filter). Supported codes: BP_SYS, BP_DIA, PULSE, TEMPERATURE, SPO2, RESP_RATE, HEIGHT, WEIGHT, GLUCOSE.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
 ## Current limitations
 
-This is an initial backend slice, not a production hospital release. It does not yet include user invitation and MFA, token revocation, complete permission administration, encounter signing, prescriptions, laboratory verification, admissions, accounting posting services, bank reconciliation, private document storage, or one-click audit pack generation. Audit event immutability still requires database grants/triggers and a hardened operational pipeline. Run and extend automated tests, review migrations, and complete security/clinical governance before real patient data is used.
+This is an initial backend slice, not a production hospital release. It does not yet include user invitation and MFA, token revocation, complete permission administration, formal amendment workflow for signed encounters, prescriptions, laboratory verification, admissions, accounting posting services, bank reconciliation, private document storage, or one-click audit pack generation. Audit event immutability still requires database grants/triggers and a hardened operational pipeline. Run and extend automated tests, review migrations, and complete security/clinical governance before real patient data is used.
