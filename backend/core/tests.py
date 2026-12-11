@@ -669,3 +669,71 @@ class ProcurementWorkflowTests(TestCase):
         }, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(GoodsReceipt.objects.filter(purchase_order_id=order_id).count(), 0)
+
+
+from .models import NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
+
+class NursingWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="nurse-workflow", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="NURSE_TEST", name="Nurse test role")
+        permissions = ["NURSING.CAREPLAN.READ", "NURSING.CAREPLAN.CREATE", "NURSING.TASK.READ",
+            "NURSING.TASK.CREATE", "NURSING.TASK.COMPLETE", "NURSING.NOTE.READ",
+            "NURSING.NOTE.CREATE", "NURSING.MAR.READ", "NURSING.MAR.RECORD"]
+        for code in permissions:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="nursing-test", name="Nursing Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="NUR-001",
+            given_name="Synthetic", family_name="Patient")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_care_plan_task_completion_and_escalation_note(self):
+        plan = self.client.post("/api/v1/nursing/care-plans/", {
+            "patient": str(self.patient.id), "problem_or_need": "Synthetic mobility support",
+            "goals": "Patient mobilises safely with assistance.", "interventions": "Assist with transfers and document tolerance."
+        }, format="json", **self.headers)
+        self.assertEqual(plan.status_code, 201, plan.data)
+        task = self.client.post("/api/v1/nursing/tasks/", {
+            "care_plan": plan.data["id"], "description": "Synthetic assisted mobilisation"
+        }, format="json", **self.headers)
+        self.assertEqual(task.status_code, 201, task.data)
+        closed = self.client.post(f"/api/v1/nursing/tasks/{task.data['id']}/close/", {
+            "status": "COMPLETED", "outcome": "Synthetic task completed and documented."
+        }, format="json", **self.headers)
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["status"], "COMPLETED")
+        bad_note = self.client.post("/api/v1/nursing/notes/", {
+            "patient": str(self.patient.id), "note_type": "ESCALATION", "note": "Synthetic escalation note",
+            "escalation_required": True
+        }, format="json", **self.headers)
+        self.assertEqual(bad_note.status_code, 400)
+        good_note = self.client.post("/api/v1/nursing/notes/", {
+            "patient": str(self.patient.id), "note_type": "ESCALATION", "note": "Synthetic escalation note",
+            "escalation_required": True, "escalation_details": "Synthetic reason requiring clinician review."
+        }, format="json", **self.headers)
+        self.assertEqual(good_note.status_code, 201, good_note.data)
+
+    def test_mar_requires_issued_pharmacist_reviewed_prescription(self):
+        item = InventoryItem.objects.create(facility=self.facility, sku="NUR-MED-01", name="Synthetic medicine",
+            category="MEDICINE", base_unit="tablet", requires_prescription=True)
+        order = MedicationOrder.objects.create(facility=self.facility, patient=self.patient,
+            prescription_number="RX-NUR-001", prescriber=self.user, status=MedicationOrder.Status.ISSUED,
+            allergy_reviewed_by=self.user, allergy_reviewed_at=timezone.now(), allergy_review_notes="Synthetic pharmacist review")
+        line = MedicationOrderLine.objects.create(order=order, item=item, dose="1 tablet",
+            route="ORAL", frequency="Once daily", quantity_prescribed="5.000")
+        record = self.client.post("/api/v1/nursing/medication-administrations/", {
+            "order_line": str(line.id), "scheduled_at": timezone.now().isoformat(),
+            "status": "GIVEN", "notes": "Synthetic administration record"
+        }, format="json", **self.headers)
+        self.assertEqual(record.status_code, 201, record.data)
+        self.assertEqual(record.data["dose_administered"], "1 tablet")
+        self.assertEqual(record.data["route"], "ORAL")
+        not_given = self.client.post("/api/v1/nursing/medication-administrations/", {
+            "order_line": str(line.id), "scheduled_at": (timezone.now() + timedelta(hours=8)).isoformat(),
+            "status": "HELD"
+        }, format="json", **self.headers)
+        self.assertEqual(not_given.status_code, 400)
