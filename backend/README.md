@@ -153,6 +153,10 @@ Medication administration records require an issued prescription with a recorded
 The `HR_MANAGER` and `HR_OFFICER` roles are seeded with distinct approval rights. HR actions are facility-scoped and audited. These workflows provide personnel, contract, roster, attendance and leave foundations; leave accrual, collective agreements, credential expiry alerts and biometric-clock integrations remain outstanding. A first monthly payroll calculation workflow is now available below, but it is not a certified Uganda payroll/tax engine and does not execute salary payments or post payroll journals. Configure only rates approved by the facility's accountant using current official guidance; Musawu deliberately does not seed PAYE/NSSF rates.
 
 
+## Journal reversal controls
+
+- `POST /api/v1/finance/journals/{id}/reverse/` — create a new posted reversing journal in an open period, swap every original debit and credit, mark the original as reversed, and write an audit event. Requires `FINANCE.JOURNAL.REVERSE`; only a posted journal can be reversed, and a second reversal is rejected. The original journal lines are not edited or deleted.
+
 ## Governed report exports
 
 The API provides synchronous, facility-scoped report downloads in PDF, DOCX and XLSX:
@@ -168,7 +172,7 @@ Access is checked per dataset using `EXPORT.PATIENTS`, `EXPORT.FINANCE` or `EXPO
 
 The root `index.html` now includes an explicit **Connect API** action. It authenticates against `/api/v1/auth/token/`, retrieves the user's active facilities, applies the selected `X-Facility-ID`, keeps access/refresh tokens in memory only, refreshes an expired access token, and loads patient, appointment, invoice and (when permitted) staff data from the API. Patient registration, appointment booking, invoice issue and payment receipt are sent to the backend in connected mode. Other clinical, inpatient, laboratory and stock screens remain synthetic demo-only and are guarded against creating local records while connected; they must not be mistaken for live records. Disconnecting restores the synthetic demo workspace.
 
-For a separately hosted browser app, install the CORS middleware and set `CORS_ALLOWED_ORIGINS` to the exact trusted HTTPS frontend origins (comma-separated). Do not use a wildcard in production. The browser does not persist JWT tokens to local storage. The API must be deployed over HTTPS with a valid `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, PostgreSQL `DATABASE_URL` and the appropriate CORS origin allowlist.
+For a separately hosted browser app, install the CORS middleware and set `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` to the exact trusted HTTPS frontend origins (comma-separated). Do not use a wildcard in production. The deployment must terminate HTTPS at a trusted proxy and forward `X-Forwarded-Proto: https`; the Django setting trusts that header. The browser does not persist JWT tokens to local storage. The API must be deployed over HTTPS with a valid `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, PostgreSQL `DATABASE_URL` and the appropriate CORS origin allowlist.
 
 
 ### Monthly payroll (initial controlled workflow)
