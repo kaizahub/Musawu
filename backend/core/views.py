@@ -78,15 +78,15 @@ class FacilityDocumentExportView(APIView):
 
 class PatientRegisterExportView(FacilityDocumentExportView):
     def get(self, request, *args, **kwargs):
-        return super().get(request, "patients")
+        return FacilityDocumentExportView.get(self, request, "patients")
 
 class InvoiceRegisterExportView(FacilityDocumentExportView):
     def get(self, request, *args, **kwargs):
-        return super().get(request, "invoices")
+        return FacilityDocumentExportView.get(self, request, "invoices")
 
 class StaffDirectoryExportView(FacilityDocumentExportView):
     def get(self, request, *args, **kwargs):
-        return super().get(request, "staff")
+        return FacilityDocumentExportView.get(self, request, "staff")
 
 
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
