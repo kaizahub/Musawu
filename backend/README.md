@@ -162,3 +162,10 @@ The API provides synchronous, facility-scoped report downloads in PDF, DOCX and 
 - `GET /api/v1/exports/staff/?format=pdf|docx|xlsx` — staff directory without salary details.
 
 Access is checked per dataset using `EXPORT.PATIENTS`, `EXPORT.FINANCE` or `EXPORT.HR`; exports are audited and responses use private/no-store cache controls. The current service caps each dataset at 10,000 records and generates the file in the request process. It does not yet use background jobs, private object storage, expiring download links, export history UI, retention automation or a malware-scanned file service. Do not expose these reports through public static storage.
+
+
+## Browser connection to the backend
+
+The root `index.html` now includes an explicit **Connect API** action. It authenticates against `/api/v1/auth/token/`, retrieves the user's active facilities, applies the selected `X-Facility-ID`, keeps access/refresh tokens in memory only, refreshes an expired access token, and loads patient, appointment, invoice and (when permitted) staff data from the API. Patient registration, appointment booking, invoice issue and payment receipt are sent to the backend in connected mode. Other clinical, inpatient, laboratory and stock screens remain synthetic demo-only and are guarded against creating local records while connected; they must not be mistaken for live records. Disconnecting restores the synthetic demo workspace.
+
+For a separately hosted browser app, install the CORS middleware and set `CORS_ALLOWED_ORIGINS` to the exact trusted HTTPS frontend origins (comma-separated). Do not use a wildcard in production. The browser does not persist JWT tokens to local storage. The API must be deployed over HTTPS with a valid `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, PostgreSQL `DATABASE_URL` and the appropriate CORS origin allowlist.
