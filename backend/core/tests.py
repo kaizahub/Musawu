@@ -2,12 +2,14 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Membership, Patient
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="clinicuser", password="Strong-Test-Password-42")
         self.role = Role.objects.create(code="RECEPTIONIST", name="Receptionist")
+        read_permission = Permission.objects.create(code="PATIENT.READ", description="Read patient records")
+        RolePermission.objects.create(role=self.role, permission=read_permission)
         self.a = Facility.objects.create(code="clinic-a", name="Clinic A", facility_type="CLINIC")
         self.b = Facility.objects.create(code="clinic-b", name="Clinic B", facility_type="CLINIC")
         Membership.objects.create(facility=self.a, user=self.user, role=self.role)
