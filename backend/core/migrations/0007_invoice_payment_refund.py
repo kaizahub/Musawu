@@ -45,7 +45,7 @@ class Migration(migrations.Migration):
         migrations.AddIndex(model_name="invoice", index=models.Index(fields=["facility","status","-created_at"], name="core_invoice_fac_status_idx")),
         migrations.AddIndex(model_name="invoice", index=models.Index(fields=["patient","-created_at"], name="core_invoice_patient_created_idx")),
         migrations.AddIndex(model_name="patientpayment", index=models.Index(fields=["facility","-received_at"], name="core_payment_fac_received_idx")),
-        migrations.AddIndex(model_name="patientpayment", index=models.Index(fields=["invoice","-received_at"], name="core_payment_invoice_received_idx")),
+        migrations.AddIndex(model_name="patientpayment", index=models.Index(fields=["invoice","-received_at"], name="core_pay_inv_rcv_idx")),
         migrations.AddConstraint(model_name="invoiceline", constraint=models.CheckConstraint(condition=models.Q(quantity__gt=0), name="ck_invoice_line_qty_positive")),
         migrations.AddConstraint(model_name="invoiceline", constraint=models.CheckConstraint(condition=models.Q(unit_price__gte=0), name="ck_invoice_line_price_nonnegative")),
         migrations.AddConstraint(model_name="invoiceline", constraint=models.CheckConstraint(condition=models.Q(line_total__gte=0), name="ck_invoice_line_total_nonnegative")),
