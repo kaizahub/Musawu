@@ -1,0 +1,91 @@
+# Musawu production roadmap
+
+## 1. Product direction
+
+Build a modular hospital information system for outpatient and inpatient facilities, with clear facility boundaries, reliable workflows, strong auditability and a usable low-bandwidth interface. Start with core hospital operations; add specialist modules only after the core workflows are secure and tested.
+
+## 2. Architecture target
+
+- **Web client:** TypeScript application with accessible, responsive components and route-level code splitting.
+- **API:** Versioned REST/JSON service with schema validation, request IDs, idempotency for financial operations and explicit domain services.
+- **Database:** PostgreSQL with reviewed migrations, tenant/facility scoping, constraints and tested backup/restore.
+- **Identity:** Established OIDC identity provider, MFA for privileged users, short-lived sessions and secure recovery.
+- **Files:** Private object storage, malware scanning, content-type validation, signed short-lived downloads and retention rules.
+- **Background jobs:** Durable queue for notifications, exports, integrations and scheduled work.
+- **Observability:** Structured logs, metrics, traces, alerting and privacy-safe error reporting.
+- **Deployment:** Separate development, staging and production environments; secrets manager; infrastructure-as-code; CI checks and rollback strategy.
+
+## 3. Delivery sequence
+
+### Phase 0 — Foundation
+- Agree on facility types, target users, deployment model and regulatory obligations.
+- Establish coding standards, branching, CI, dependency scanning and migration policy.
+- Implement authentication, facility membership and server-side permission checks.
+- Define a threat model and data classification.
+
+### Phase 1 — Minimum safe operational core
+- Patient registration, duplicate detection and controlled patient merges.
+- Appointment scheduling, check-in and queue management.
+- Encounter notes with author, timestamps, signing and amendment history.
+- Ward, bed, admission, transfer and discharge workflows.
+- Audit trail for access to and modification of sensitive records.
+- Tested facility isolation and role-based access control.
+
+### Phase 2 — Diagnostics and medicines
+- Laboratory orders, specimen lifecycle, result verification and corrections.
+- Medicine catalogue, batch/expiry tracking, stock ledger and dispensing.
+- Clinical terminology and units governed by a controlled catalogue.
+- No automated clinical interpretation until validation and governance are approved.
+
+### Phase 3 — Finance and operations
+- Configurable price lists, invoices, receipts, refunds and reconciliation.
+- Payment provider integration through server-side verified callbacks.
+- Procurement, suppliers, stock counts, payroll/accounting exports and reporting.
+- Separation of duties for refunds, write-offs and financial approvals.
+
+### Phase 4 — Interoperability and patient access
+- Standards-based interfaces where appropriate (e.g. HL7 FHIR).
+- Consent-aware patient portal and secure document access.
+- SMS/email integrations with delivery status, opt-out and privacy controls.
+- Insurance and referral integrations subject to partner agreements.
+
+### Phase 5 — Advanced analytics and AI
+- Begin with descriptive operational analytics and data-quality monitoring.
+- Any clinical decision support requires a defined intended use, representative validation, clinician oversight, explainability, monitoring, incident handling and applicable regulatory review.
+- Do not use a generative model as an autonomous diagnostic or prescribing authority.
+
+## 4. Non-negotiable security controls
+
+- Enforce facility scoping and permissions in the API and database; never trust client-side role checks.
+- Use least privilege, MFA for privileged accounts, secure session handling and periodic access reviews.
+- Encrypt traffic in transit and sensitive data at rest; manage keys separately.
+- Keep secrets out of source control and logs.
+- Maintain tamper-evident audit events for record reads, exports, edits, signatures, access changes and financial actions.
+- Validate uploads, restrict file types and sizes, scan files and use private storage.
+- Rate-limit authentication and sensitive endpoints; protect against CSRF, XSS, SQL injection and IDOR.
+- Test backup restoration, disaster recovery, incident response and breach notification processes.
+- Define retention, deletion, correction and patient access procedures with legal/privacy review.
+
+## 5. Clinical safety and governance
+
+- Engage practising clinicians, nurses, laboratory professionals and pharmacists in workflow design.
+- Define who may create, sign, amend and verify each clinical record.
+- Preserve original signed content; amendments must be attributable and traceable.
+- Make allergies, medication reconciliation and critical results explicit workflows before introducing decision support.
+- Test usability under realistic workload and connectivity conditions.
+- Establish clinical incident reporting and change approval.
+
+## 6. Uganda deployment considerations
+
+Before live deployment, obtain qualified legal and privacy advice on applicable Ugandan health, data protection, records-retention, professional and facility requirements. Confirm hosting/data-residency expectations with the facility and relevant authorities. Do not assume that this prototype or its schema alone establishes compliance.
+
+## 7. Definition of done for a production release
+
+- Threat model and privacy impact assessment approved.
+- Clinical workflow review and user acceptance testing signed off.
+- Automated unit, integration, permission, tenant-isolation and end-to-end tests pass.
+- Independent security assessment completed; critical/high findings resolved.
+- Backup restore and disaster recovery exercise passed.
+- Audit, monitoring, alerting and incident response operational.
+- Data migration and rollback rehearsed.
+- User training, support ownership and release approval documented.
