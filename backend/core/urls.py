@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView, InventoryItemListCreateView, StockLocationListCreateView, StockReceiptView, StockIssueView, StockTransferView, StockBalanceView
+from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView, InventoryItemListCreateView, StockLocationListCreateView, StockReceiptView, StockIssueView, StockTransferView, StockBalanceView, MedicationOrderListCreateView, IssueMedicationOrderView, ReviewMedicationAllergiesView, DispenseMedicationView
 
 urlpatterns = [
     path("facilities/", MyFacilitiesView.as_view(), name="my-facilities"),
@@ -32,4 +32,8 @@ urlpatterns = [
     path("inventory/issues/", StockIssueView.as_view(), name="stock-issues"),
     path("inventory/transfers/", StockTransferView.as_view(), name="stock-transfers"),
     path("inventory/stock/", StockBalanceView.as_view(), name="stock-balances"),
+    path("pharmacy/prescriptions/", MedicationOrderListCreateView.as_view(), name="medication-orders"),
+    path("pharmacy/prescriptions/<uuid:pk>/issue/", IssueMedicationOrderView.as_view(), name="medication-order-issue"),
+    path("pharmacy/prescriptions/<uuid:pk>/allergy-review/", ReviewMedicationAllergiesView.as_view(), name="medication-allergy-review"),
+    path("pharmacy/dispenses/", DispenseMedicationView.as_view(), name="medication-dispense"),
 ]
