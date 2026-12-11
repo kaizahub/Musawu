@@ -668,7 +668,7 @@ class PatientPayment(models.Model):
             models.UniqueConstraint(fields=["facility", "idempotency_key"], name="uq_payment_facility_idempotency"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_patient_payment_positive"),
         ]
-        indexes = [models.Index(fields=["facility", "-received_at"], name="core_payment_fac_received_idx"), models.Index(fields=["invoice", "-received_at"], name="core_payment_invoice_received_idx")]
+        indexes = [models.Index(fields=["facility", "-received_at"], name="core_payment_fac_received_idx"), models.Index(fields=["invoice", "-received_at"], name="core_pay_inv_rcv_idx")]
 
 
 class PaymentRefund(models.Model):
