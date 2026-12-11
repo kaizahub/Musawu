@@ -36,4 +36,9 @@ urlpatterns = [
     path("pharmacy/prescriptions/<uuid:pk>/issue/", IssueMedicationOrderView.as_view(), name="medication-order-issue"),
     path("pharmacy/prescriptions/<uuid:pk>/allergy-review/", ReviewMedicationAllergiesView.as_view(), name="medication-allergy-review"),
     path("pharmacy/dispenses/", DispenseMedicationView.as_view(), name="medication-dispense"),
+    path("inpatient/wards/", WardListCreateView.as_view(), name="inpatient-wards"),
+    path("inpatient/beds/", BedListCreateView.as_view(), name="inpatient-beds"),
+    path("inpatient/admissions/", AdmissionListCreateView.as_view(), name="inpatient-admissions"),
+    path("inpatient/admissions/<uuid:pk>/discharge/", DischargeAdmissionView.as_view(), name="inpatient-discharge"),
+    path("inpatient/admissions/<uuid:pk>/transfer/", TransferAdmissionView.as_view(), name="inpatient-transfer"),
 ]
