@@ -291,3 +291,49 @@ class MedicationDispenseSerializer(serializers.Serializer):
     batch = serializers.UUIDField()
     location = serializers.UUIDField()
     quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
+
+
+from .models import Ward, Bed, Admission
+
+class WardSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Ward
+        fields = ["id", "code", "name", "ward_type", "active"]
+        read_only_fields = ["id"]
+
+class BedSerializer(serializers.ModelSerializer):
+    ward_name = serializers.CharField(source="ward.name", read_only=True)
+    class Meta:
+        model = Bed
+        fields = ["id", "ward", "ward_name", "bed_number", "status", "active"]
+        read_only_fields = ["id", "status"]
+    def validate_ward(self, ward):
+        request = self.context.get("request")
+        if request and ward.facility_id != request.facility.id:
+            raise serializers.ValidationError("Ward belongs to another facility.")
+        return ward
+
+class AdmissionSerializer(serializers.ModelSerializer):
+    patient_name = serializers.SerializerMethodField()
+    bed_number = serializers.CharField(source="bed.bed_number", read_only=True)
+    ward_name = serializers.CharField(source="bed.ward.name", read_only=True)
+    class Meta:
+        model = Admission
+        fields = ["id", "admission_number", "patient", "patient_name", "bed", "bed_number", "ward_name",
+                  "admitted_at", "admission_reason", "attending_clinician", "status",
+                  "discharged_at", "discharge_summary", "created_at"]
+        read_only_fields = ["id", "status", "discharged_at", "discharge_summary", "created_at", "patient_name", "bed_number", "ward_name"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient, bed = attrs.get("patient"), attrs.get("bed")
+        if request and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        if request and (bed.facility_id != request.facility.id or bed.ward.facility_id != request.facility.id):
+            raise serializers.ValidationError({"bed": "Bed must belong to this facility."})
+        if bed and (not bed.active or bed.status != Bed.Status.AVAILABLE):
+            raise serializers.ValidationError({"bed": "Selected bed is not available."})
+        if patient and Admission.objects.filter(patient=patient, status=Admission.Status.ADMITTED).exists():
+            raise serializers.ValidationError({"patient": "Patient already has an active admission."})
+        return attrs
