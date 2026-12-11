@@ -6,9 +6,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1179,3 +1179,95 @@ class GoodsReceiptListCreateView(FacilityScopedView, generics.ListCreateAPIView)
                 action="GOODS_RECEIVED", resource_type="GoodsReceipt", resource_id=str(receipt.id),
                 metadata={"purchase_order": order.order_number, "line_count": len(touched)})
         return Response(GoodsReceiptSerializer(receipt).data, status=201)
+
+
+class NursingCarePlanListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = NursingCarePlanSerializer
+    required_permissions_by_method = {"GET": "NURSING.CAREPLAN.READ", "POST": "NURSING.CAREPLAN.CREATE"}
+    def get_queryset(self):
+        qs = NursingCarePlan.objects.filter(facility=self.request.facility).select_related("patient", "admission", "encounter").prefetch_related("tasks")
+        patient = self.request.query_params.get("patient")
+        return qs.filter(patient_id=patient).order_by("-created_at") if patient else qs.order_by("-created_at")
+    def perform_create(self, serializer):
+        plan = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="NURSING_CARE_PLAN_CREATED", resource_type="NursingCarePlan", resource_id=str(plan.id))
+
+
+class NursingCareTaskListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = NursingCareTaskSerializer
+    required_permissions_by_method = {"GET": "NURSING.TASK.READ", "POST": "NURSING.TASK.CREATE"}
+    def get_queryset(self):
+        qs = NursingCareTask.objects.filter(care_plan__facility=self.request.facility).select_related("care_plan", "assigned_to")
+        plan = self.request.query_params.get("care_plan")
+        status = self.request.query_params.get("status")
+        if plan: qs = qs.filter(care_plan_id=plan)
+        if status: qs = qs.filter(status=status)
+        return qs.order_by("due_at", "created_at")
+    def perform_create(self, serializer):
+        task = serializer.save()
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="NURSING_TASK_CREATED", resource_type="NursingCareTask", resource_id=str(task.id))
+
+
+class CompleteNursingTaskView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "NURSING.TASK.COMPLETE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        status = str(request.data.get("status", "COMPLETED")).upper()
+        outcome = str(request.data.get("outcome", "")).strip()
+        if status not in {"COMPLETED", "NOT_DONE"}:
+            raise ValidationError({"status": "Choose COMPLETED or NOT_DONE."})
+        if not outcome:
+            raise ValidationError({"outcome": "Record the task outcome."})
+        with transaction.atomic():
+            task = NursingCareTask.objects.select_for_update().filter(care_plan__facility=request.facility, pk=pk).first()
+            if not task: raise NotFound()
+            if task.status != NursingCareTask.Status.PENDING:
+                raise ValidationError("Only pending tasks can be completed.")
+            task.status, task.outcome = status, outcome
+            task.completed_by, task.completed_at = request.user, timezone.now()
+            task.save(update_fields=["status", "outcome", "completed_by", "completed_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="NURSING_TASK_CLOSED", resource_type="NursingCareTask", resource_id=str(task.id),
+                metadata={"status": status})
+        return Response(NursingCareTaskSerializer(task).data)
+
+
+class NursingNoteListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = NursingNoteSerializer
+    required_permissions_by_method = {"GET": "NURSING.NOTE.READ", "POST": "NURSING.NOTE.CREATE"}
+    def get_queryset(self):
+        qs = NursingNote.objects.filter(facility=self.request.facility).select_related("patient", "admission", "recorded_by")
+        patient = self.request.query_params.get("patient")
+        return qs.filter(patient_id=patient).order_by("-recorded_at") if patient else qs.order_by("-recorded_at")
+    def perform_create(self, serializer):
+        note = serializer.save(facility=self.request.facility, recorded_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="NURSING_NOTE_RECORDED", resource_type="NursingNote", resource_id=str(note.id),
+            metadata={"note_type": note.note_type, "escalation_required": note.escalation_required})
+
+
+class MedicationAdministrationListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = MedicationAdministrationSerializer
+    required_permissions_by_method = {"GET": "NURSING.MAR.READ", "POST": "NURSING.MAR.RECORD"}
+    def get_queryset(self):
+        qs = MedicationAdministration.objects.filter(facility=self.request.facility).select_related("order_line", "order_line__order", "administered_by")
+        patient = self.request.query_params.get("patient")
+        if patient: qs = qs.filter(order_line__order__patient_id=patient)
+        return qs.order_by("-scheduled_at")
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        line = serializer.validated_data["order_line"]
+        with transaction.atomic():
+            locked = MedicationOrderLine.objects.select_for_update().select_related("order").get(pk=line.pk)
+            # Recheck issue and pharmacist review while holding the prescription-line lock.
+            if locked.order.facility_id != request.facility.id or locked.order.status != MedicationOrder.Status.ISSUED or not locked.order.allergy_reviewed_at:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"order_line": "Prescription is not eligible for administration recording."})
+            record = serializer.save(facility=request.facility, administered_by=request.user)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="MEDICATION_ADMINISTRATION_RECORDED", resource_type="MedicationAdministration", resource_id=str(record.id),
+                metadata={"order_line": str(locked.id), "status": record.status, "scheduled_at": record.scheduled_at.isoformat()})
+        return Response(self.get_serializer(record).data, status=201)
