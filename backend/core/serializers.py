@@ -193,3 +193,46 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         entry = JournalEntry.objects.create(**validated_data)
         JournalLine.objects.bulk_create([JournalLine(entry=entry, **line) for line in lines])
         return entry
+
+
+from .models import InventoryItem, StockLocation, StockBatch, StockMovement
+
+class InventoryItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InventoryItem
+        fields = ["id", "sku", "name", "category", "base_unit", "reorder_level", "requires_prescription", "active"]
+        read_only_fields = ["id"]
+
+class StockLocationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StockLocation
+        fields = ["id", "code", "name", "location_type", "active"]
+        read_only_fields = ["id"]
+
+class StockReceiptSerializer(serializers.Serializer):
+    item = serializers.UUIDField()
+    location = serializers.UUIDField()
+    batch_number = serializers.CharField(max_length=80)
+    expiry_date = serializers.DateField(required=False, allow_null=True)
+    unit_cost = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0)
+    quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
+    reason = serializers.CharField(required=False, allow_blank=True)
+
+class StockIssueSerializer(serializers.Serializer):
+    batch = serializers.UUIDField()
+    location = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
+    reason = serializers.CharField(required=False, allow_blank=True)
+    reference_type = serializers.CharField(required=False, allow_blank=True, max_length=60)
+    reference_id = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
+class StockTransferSerializer(serializers.Serializer):
+    batch = serializers.UUIDField()
+    from_location = serializers.UUIDField()
+    to_location = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
+    reason = serializers.CharField(required=False, allow_blank=True)
+    def validate(self, attrs):
+        if attrs["from_location"] == attrs["to_location"]:
+            raise serializers.ValidationError("Source and destination locations must be different.")
+        return attrs
