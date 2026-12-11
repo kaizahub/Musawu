@@ -1,6 +1,8 @@
 from .accounting_services import post_source_event
+from .document_exports import render_export
 from decimal import Decimal
 from datetime import date
+from django.http import HttpResponse
 from django.db import transaction
 from django.db.models import Count, Q, Sum, F
 from django.utils import timezone
@@ -22,6 +24,46 @@ class MyFacilitiesView(APIView):
 
 class FacilityScopedView:
     permission_classes = [IsAuthenticated, FacilityAccess]
+
+
+class FacilityDocumentExportView(FacilityScopedView, APIView):
+    """Generate a permission-checked facility report in PDF, DOCX or XLSX."""
+    def get(self, request, dataset):
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+        permission = {"patients": "EXPORT.PATIENTS", "invoices": "EXPORT.FINANCE", "staff": "EXPORT.HR"}.get(dataset)
+        if not permission or not RolePermission.objects.filter(role=request.membership.role, permission__code=permission).exists():
+            raise PermissionDenied("You do not have permission to export this dataset.")
+        fmt = request.query_params.get("format", "xlsx").lower()
+        if fmt not in {"pdf", "docx", "xlsx"}:
+            raise ValidationError({"format": "Choose pdf, docx or xlsx."})
+        if dataset == "patients":
+            records = list(Patient.objects.filter(facility=request.facility).order_by("medical_record_number").values_list("medical_record_number", "given_name", "family_name", "sex_at_registration", "phone", "status", "created_at")[:10000])
+            headers = ["MRN", "Given name", "Family name", "Sex", "Phone", "Status", "Registered"]
+            rows = [[str(x) if i == 6 else x for i, x in enumerate(row)] for row in records]
+            title = "Patient register"
+        elif dataset == "invoices":
+            records = Invoice.objects.filter(facility=request.facility).select_related("patient").prefetch_related("lines", "payments__refunds").order_by("-created_at")[:10000]
+            headers = ["Invoice", "Patient", "Status", "Total", "Paid", "Balance", "Created"]
+            rows = []
+            for inv in records:
+                total = sum((line.line_total for line in inv.lines.all()), Decimal("0.00"))
+                paid = sum((pay.amount - sum((ref.amount for ref in pay.refunds.all()), Decimal("0.00")) for pay in inv.payments.all()), Decimal("0.00"))
+                rows.append([inv.invoice_number, f"{inv.patient.given_name} {inv.patient.family_name}", inv.status, str(total), str(paid), str(total-paid), inv.created_at.isoformat()])
+            title = "Invoice register"
+        else:
+            records = EmployeeProfile.objects.filter(facility=request.facility).select_related("department").order_by("employee_number")[:10000]
+            headers = ["Employee number", "Given name", "Family name", "Designation", "Department", "Status", "Hire date"]
+            rows = [[x.employee_number, x.given_name, x.family_name, x.designation, x.department.name if x.department else "", x.employment_status, x.hire_date.isoformat()] for x in records]
+            title = "Staff directory"
+        content, content_type, extension = render_export(title, headers, rows, fmt)
+        filename = f"{request.facility.code}-{dataset}.{extension}"
+        AuditEvent.objects.create(facility=request.facility, actor=request.user, action="DATA_EXPORT_GENERATED", resource_type="Export", resource_id=dataset, metadata={"format": fmt, "record_count": len(rows)})
+        response = HttpResponse(content, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
 
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
     serializer_class = PatientSerializer
