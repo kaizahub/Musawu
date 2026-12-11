@@ -377,3 +377,62 @@ class MedicationDispensingTests(TestCase):
         self.assertEqual(dispensed.status_code, 201)
         self.assertEqual(dispensed.data["order_status"], "DISPENSED")
         self.assertEqual(StockMovement.objects.filter(batch=self.batch, direction="OUT").count(), 1)
+
+
+from .models import Ward, Bed, Admission, BedTransfer
+
+class InpatientWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="inpatient-clinician", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="INPATIENT_TEST", name="Inpatient test role")
+        codes = ["INPATIENT.WARD.READ","INPATIENT.WARD.MANAGE","INPATIENT.BED.READ","INPATIENT.BED.MANAGE",
+                 "INPATIENT.ADMISSION.READ","INPATIENT.ADMISSION.CREATE","INPATIENT.ADMISSION.DISCHARGE","INPATIENT.ADMISSION.TRANSFER"]
+        for code in codes:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="inpatient-unit", name="Inpatient Unit", facility_type="GENERAL_HOSPITAL")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="IP-001",
+            given_name="Synthetic", family_name="Inpatient")
+        self.ward = Ward.objects.create(facility=self.facility, code="GEN", name="General Ward")
+        self.bed1 = Bed.objects.create(facility=self.facility, ward=self.ward, bed_number="G-01")
+        self.bed2 = Bed.objects.create(facility=self.facility, ward=self.ward, bed_number="G-02")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_admission_occupies_bed_and_prevents_duplicate_admission(self):
+        response = self.client.post("/api/v1/inpatient/admissions/", {
+            "admission_number": "ADM-SYN-001", "patient": str(self.patient.id), "bed": str(self.bed1.id),
+            "admission_reason": "Synthetic test admission"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201)
+        self.bed1.refresh_from_db()
+        self.assertEqual(self.bed1.status, Bed.Status.OCCUPIED)
+        duplicate = self.client.post("/api/v1/inpatient/admissions/", {
+            "admission_number": "ADM-SYN-002", "patient": str(self.patient.id), "bed": str(self.bed2.id),
+            "admission_reason": "Synthetic duplicate admission"
+        }, format="json", **self.headers)
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_transfer_and_discharge_release_beds_and_keep_history(self):
+        admission = Admission.objects.create(facility=self.facility, patient=self.patient, bed=self.bed1,
+            admission_number="ADM-SYN-003", admission_reason="Synthetic test", created_by=self.user)
+        self.bed1.status = Bed.Status.OCCUPIED
+        self.bed1.save(update_fields=["status"])
+        moved = self.client.post(f"/api/v1/inpatient/admissions/{admission.id}/transfer/",
+            {"to_bed": str(self.bed2.id), "reason": "Synthetic transfer reason"}, format="json", **self.headers)
+        self.assertEqual(moved.status_code, 200)
+        admission.refresh_from_db()
+        self.bed1.refresh_from_db()
+        self.bed2.refresh_from_db()
+        self.assertEqual(admission.bed_id, self.bed2.id)
+        self.assertEqual(self.bed1.status, Bed.Status.AVAILABLE)
+        self.assertEqual(self.bed2.status, Bed.Status.OCCUPIED)
+        self.assertEqual(BedTransfer.objects.filter(admission=admission).count(), 1)
+        discharged = self.client.post(f"/api/v1/inpatient/admissions/{admission.id}/discharge/",
+            {"discharge_summary": "Synthetic discharge summary"}, format="json", **self.headers)
+        self.assertEqual(discharged.status_code, 200)
+        self.bed2.refresh_from_db()
+        self.assertEqual(self.bed2.status, Bed.Status.AVAILABLE)
+        self.assertEqual(discharged.data["status"], "DISCHARGED")
