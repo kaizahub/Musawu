@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView
+from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView
 
 urlpatterns = [
     path("facilities/", MyFacilitiesView.as_view(), name="my-facilities"),
@@ -12,4 +12,10 @@ urlpatterns = [
     path("clinical/encounters/<uuid:pk>/sign/", SignEncounterView.as_view(), name="clinical-encounter-sign"),
     path("clinical/allergies/", PatientAllergyListCreateView.as_view(), name="clinical-allergies"),
     path("clinical/observations/", ClinicalObservationListCreateView.as_view(), name="clinical-observations"),
+    path("laboratory/tests/", LabTestDefinitionListCreateView.as_view(), name="lab-test-catalog"),
+    path("laboratory/orders/", LabOrderListCreateView.as_view(), name="lab-orders"),
+    path("laboratory/specimens/", LabSpecimenListCreateView.as_view(), name="lab-specimens"),
+    path("laboratory/specimens/<uuid:pk>/receive/", ReceiveLabSpecimenView.as_view(), name="lab-specimen-receive"),
+    path("laboratory/results/", LabResultListCreateView.as_view(), name="lab-results"),
+    path("laboratory/results/<uuid:pk>/verify/", VerifyLabResultView.as_view(), name="lab-result-verify"),
 ]
