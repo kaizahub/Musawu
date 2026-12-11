@@ -378,7 +378,7 @@ class JournalEntry(models.Model):
     posted_at = models.DateTimeField(null=True, blank=True)
     reversal_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversals")
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["facility", "entry_number"], name="uq_journal_facility_number")]
+        constraints = [models.UniqueConstraint(fields=["facility", "entry_number"], name="uq_journal_facility_number"), models.UniqueConstraint(fields=["facility", "source_type", "source_id"], condition=models.Q(source_type__gt="", source_id__gt=""), name="uq_journal_source_event")]
         indexes = [models.Index(fields=["facility", "status", "entry_date"]), models.Index(fields=["facility", "entry_date"])]
 
 
@@ -419,7 +419,7 @@ class FinancialAccountMapping(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["facility", "event_type"], name="uq_fin_map_fac_event")]
-        indexes = [models.Index(fields=["facility", "active"])]
+        indexes = [models.Index(fields=["facility", "active"], name="core_fam_fac_active_idx")]
 
 
 class InventoryItem(models.Model):
