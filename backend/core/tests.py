@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 from django.test import TestCase
 from django.utils import timezone
+from django.urls import reverse
 from rest_framework.test import APIClient
 from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense
 
@@ -856,13 +857,13 @@ class DocumentExportTests(TestCase):
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
         for fmt, content_type in expected.items():
-            response = self.client.get(f"/api/v1/exports/patients/?format={fmt}", **self.headers)
-            self.assertEqual(response.status_code, 200)
+            response = self.client.get(reverse("facility-document-export", kwargs={"dataset": "patients"}) + f"?format={fmt}", **self.headers)
+            self.assertEqual(response.status_code, 200, response.content[:1000])
             self.assertEqual(response["Content-Type"], content_type)
             self.assertTrue(len(response.content) > 100)
             self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(AuditEvent.objects.filter(facility=self.facility, action="DATA_EXPORT_GENERATED").count(), 3)
 
     def test_export_requires_dataset_permission(self):
-        response = self.client.get("/api/v1/exports/invoices/?format=xlsx", **self.headers)
-        self.assertEqual(response.status_code, 403)
+        response = self.client.get(reverse("facility-document-export", kwargs={"dataset": "invoices"}) + "?format=xlsx", **self.headers)
+        self.assertEqual(response.status_code, 403, response.content[:1000])
