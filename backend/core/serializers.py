@@ -66,3 +66,61 @@ class ClinicalObservationSerializer(serializers.ModelSerializer):
         if value not in allowed:
             raise serializers.ValidationError("Use a supported observation code.")
         return value
+
+
+from .models import LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult
+
+class LabTestDefinitionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LabTestDefinition
+        fields = ["id", "code", "name", "specimen_type", "default_unit", "reference_range", "active"]
+        read_only_fields = ["id"]
+
+class LabOrderTestSerializer(serializers.ModelSerializer):
+    test_name = serializers.CharField(source="test_definition.name", read_only=True)
+    class Meta:
+        model = LabOrderTest
+        fields = ["id", "test_definition", "test_name", "status"]
+        read_only_fields = ["id", "status", "test_name"]
+
+class LabOrderSerializer(serializers.ModelSerializer):
+    tests = LabOrderTestSerializer(many=True, read_only=True)
+    test_definition_ids = serializers.ListField(child=serializers.UUIDField(), write_only=True, allow_empty=False)
+    patient_name = serializers.SerializerMethodField()
+    class Meta:
+        model = LabOrder
+        fields = ["id", "patient", "patient_name", "encounter", "priority", "status", "clinical_notes", "ordered_at", "tests", "test_definition_ids"]
+        read_only_fields = ["id", "status", "ordered_at", "tests", "patient_name"]
+    def get_patient_name(self, obj):
+        return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient = attrs.get("patient")
+        encounter = attrs.get("encounter")
+        if request and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        if encounter and (encounter.facility_id != request.facility.id or encounter.patient_id != patient.id):
+            raise serializers.ValidationError({"encounter": "Encounter must match this facility and patient."})
+        ids = attrs.get("test_definition_ids", [])
+        definitions = LabTestDefinition.objects.filter(facility=request.facility, active=True, id__in=ids)
+        if definitions.count() != len(set(ids)):
+            raise serializers.ValidationError({"test_definition_ids": "One or more tests are inactive, duplicated or unavailable at this facility."})
+        return attrs
+    def create(self, validated_data):
+        ids = validated_data.pop("test_definition_ids")
+        order = LabOrder.objects.create(**validated_data)
+        LabOrderTest.objects.bulk_create([LabOrderTest(order=order, test_definition_id=item) for item in ids])
+        return order
+
+class LabSpecimenSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LabSpecimen
+        fields = ["id", "order", "accession_number", "specimen_type", "status", "collected_by", "collected_at", "received_by", "received_at", "rejection_reason"]
+        read_only_fields = ["id", "status", "collected_by", "collected_at", "received_by", "received_at"]
+
+class LabResultSerializer(serializers.ModelSerializer):
+    test_name = serializers.CharField(source="order_test.test_definition.name", read_only=True)
+    class Meta:
+        model = LabResult
+        fields = ["id", "order_test", "test_name", "specimen", "result_value", "unit", "reference_range", "abnormal_flag", "notes", "status", "entered_by", "entered_at", "verified_by", "verified_at"]
+        read_only_fields = ["id", "status", "entered_by", "entered_at", "verified_by", "verified_at", "test_name"]
