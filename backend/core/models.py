@@ -624,6 +624,7 @@ class Invoice(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["facility", "invoice_number"], name="uq_invoice_facility_number")]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"], name="core_invoice_fac_status_idx"), models.Index(fields=["patient", "-created_at"], name="core_invoice_patient_created_idx")]
         indexes = [models.Index(fields=["facility", "status", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
 
 
@@ -667,7 +668,7 @@ class PatientPayment(models.Model):
             models.UniqueConstraint(fields=["facility", "idempotency_key"], name="uq_payment_facility_idempotency"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_patient_payment_positive"),
         ]
-        indexes = [models.Index(fields=["facility", "-received_at"]), models.Index(fields=["invoice", "-received_at"])]
+        indexes = [models.Index(fields=["facility", "-received_at"], name="core_payment_fac_received_idx"), models.Index(fields=["invoice", "-received_at"], name="core_payment_invoice_received_idx")]
 
 
 class PaymentRefund(models.Model):
