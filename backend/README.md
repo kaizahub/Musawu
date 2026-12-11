@@ -1,6 +1,6 @@
 # Musawu API foundation
 
-Django REST Framework API with PostgreSQL support, JWT authentication, facility membership isolation, patient/appointment endpoints and audit events.
+Django REST Framework API with PostgreSQL support, rotating JWT authentication with refresh-token blacklisting, facility membership isolation, patient/appointment endpoints and audit events.
 
 ## Local development (Windows PowerShell)
 
