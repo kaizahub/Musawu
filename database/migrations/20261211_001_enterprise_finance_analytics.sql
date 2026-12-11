@@ -459,3 +459,18 @@ BEGIN
   RETURN v_reversal_id;
 END;
 $$;
+
+
+-- Facility-scope additional cross-module references so a row from one
+-- facility cannot be attached to a transaction in another facility.
+ALTER TABLE inventory_batches ADD CONSTRAINT inventory_batches_facility_id_id_uq UNIQUE (facility_id,id);
+ALTER TABLE stock_movements ADD CONSTRAINT stock_movements_batch_facility_fk
+  FOREIGN KEY (facility_id,batch_id) REFERENCES inventory_batches(facility_id,id);
+ALTER TABLE journal_lines ADD CONSTRAINT journal_lines_facility_id_id_uq UNIQUE (facility_id,id);
+ALTER TABLE bank_statement_lines ADD CONSTRAINT bank_statement_matched_line_facility_fk
+  FOREIGN KEY (facility_id,matched_journal_line_id) REFERENCES journal_lines(facility_id,id);
+
+-- At most one reversal journal can be created for a source journal.
+CREATE UNIQUE INDEX one_reversal_per_journal
+  ON journal_entries(facility_id,reversal_of)
+  WHERE reversal_of IS NOT NULL;
