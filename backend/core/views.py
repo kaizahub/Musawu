@@ -10,9 +10,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, RolePermission, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, RolePermission, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, PayrollRule, PayrollRun, PayrollItem, PayrollDeductionLine
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer, EmployeeProfileSerializer, EmploymentContractSerializer, WorkShiftSerializer, ShiftAssignmentSerializer, AttendanceRecordSerializer, LeaveRequestSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer, EmployeeProfileSerializer, EmploymentContractSerializer, WorkShiftSerializer, ShiftAssignmentSerializer, AttendanceRecordSerializer, LeaveRequestSerializer, PayrollRuleSerializer, PayrollRunSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1437,3 +1437,101 @@ class MedicationAdministrationListCreateView(FacilityScopedView, generics.ListCr
                 action="MEDICATION_ADMINISTRATION_RECORDED", resource_type="MedicationAdministration", resource_id=str(record.id),
                 metadata={"order_line": str(locked.id), "status": record.status, "scheduled_at": record.scheduled_at.isoformat()})
         return Response(self.get_serializer(record).data, status=201)
+
+
+class PayrollRuleListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = PayrollRuleSerializer
+    required_permissions_by_method = {"GET":"HR.PAYROLL.RULE.READ","POST":"HR.PAYROLL.RULE.MANAGE"}
+    def get_queryset(self):
+        return PayrollRule.objects.filter(facility=self.request.facility).order_by("code","-effective_from")
+    def perform_create(self, serializer):
+        rule = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="PAYROLL_RULE_CREATED", resource_type="PayrollRule", resource_id=str(rule.id))
+
+
+class PayrollRunListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = PayrollRunSerializer
+    required_permissions_by_method = {"GET":"HR.PAYROLL.RUN.READ","POST":"HR.PAYROLL.RUN.CREATE"}
+    def get_queryset(self):
+        return PayrollRun.objects.filter(facility=self.request.facility).prefetch_related("items__employee","items__deduction_lines__rule").order_by("-period_start")
+    def create(self, request, *args, **kwargs):
+        from calendar import monthrange
+        from datetime import date
+        from decimal import ROUND_HALF_UP
+        from rest_framework.exceptions import ValidationError
+        try:
+            start = date.fromisoformat(request.data.get("period_start",""))
+            end = date.fromisoformat(request.data.get("period_end",""))
+        except (TypeError, ValueError):
+            raise ValidationError({"period":"Provide valid ISO period_start and period_end dates."})
+        expected_end = date(start.year, start.month, monthrange(start.year,start.month)[1])
+        if start.day != 1 or end != expected_end:
+            raise ValidationError({"period":"Payroll runs currently require one complete calendar month."})
+        with transaction.atomic():
+            run, created = PayrollRun.objects.get_or_create(
+                facility=request.facility, period_start=start, period_end=end,
+                defaults={"created_by":request.user,"currency_code":request.facility.currency_code or "UGX"}
+            )
+            if not created:
+                raise ValidationError({"period":"A payroll run already exists for this facility and month."})
+            rules = list(PayrollRule.objects.select_for_update().filter(
+                facility=request.facility, active=True, effective_from__lte=start
+            ).filter(Q(effective_to__isnull=True)|Q(effective_to__gte=end)).order_by("code"))
+            employees = EmployeeProfile.objects.filter(facility=request.facility, employment_status=EmployeeProfile.Status.ACTIVE).order_by("employee_number")
+            gross_total = deductions_total = employer_total = net_total = Decimal("0.00")
+            count = 0
+            for employee in employees:
+                contract = EmploymentContract.objects.select_for_update().filter(
+                    facility=request.facility, employee=employee, status=EmploymentContract.Status.ACTIVE,
+                    start_date__lte=start
+                ).filter(Q(end_date__isnull=True)|Q(end_date__gte=end)).order_by("-start_date").first()
+                if not contract:
+                    continue
+                if contract.pay_frequency != EmploymentContract.PayFrequency.MONTHLY:
+                    raise ValidationError({"pay_frequency":f"Employee {employee.employee_number} has a non-monthly contract; this payroll engine currently accepts monthly contracts only."})
+                gross = Decimal(contract.base_pay).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                item = PayrollItem.objects.create(payroll_run=run, employee=employee, base_pay=gross, gross_pay=gross, net_pay=gross)
+                employee_deductions = employer_contributions = Decimal("0.00")
+                for rule in rules:
+                    base = gross if rule.basis == PayrollRule.Basis.GROSS_PAY else Decimal(contract.base_pay)
+                    amount = (base * Decimal(rule.rate_percent) / Decimal("100") + Decimal(rule.fixed_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if amount <= 0:
+                        continue
+                    PayrollDeductionLine.objects.create(payroll_item=item, rule=rule, calculation_base=base, rate_percent=rule.rate_percent, fixed_amount=rule.fixed_amount, amount=amount, employer_contribution=rule.employer_contribution)
+                    if rule.employer_contribution:
+                        employer_contributions += amount
+                    else:
+                        employee_deductions += amount
+                if employee_deductions > gross:
+                    raise ValidationError({"deductions":f"Configured deductions exceed gross pay for employee {employee.employee_number}."})
+                item.employee_deductions = employee_deductions
+                item.employer_contributions = employer_contributions
+                item.net_pay = gross - employee_deductions
+                item.save(update_fields=["employee_deductions","employer_contributions","net_pay"])
+                gross_total += gross
+                deductions_total += employee_deductions
+                employer_total += employer_contributions
+                net_total += item.net_pay
+                count += 1
+            if count == 0:
+                raise ValidationError({"employees":"No active employee has an approved monthly contract covering the complete payroll month."})
+            run.gross_total, run.deductions_total = gross_total, deductions_total
+            run.employer_contributions_total, run.net_total = employer_total, net_total
+            run.save(update_fields=["gross_total","deductions_total","employer_contributions_total","net_total"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PAYROLL_RUN_CREATED", resource_type="PayrollRun", resource_id=str(run.id), metadata={"employees":count,"gross":str(gross_total),"deductions":str(deductions_total),"net":str(net_total)})
+        return Response(PayrollRunSerializer(run).data, status=201)
+
+
+class ApprovePayrollRunView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST":"HR.PAYROLL.RUN.APPROVE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            run = PayrollRun.objects.select_for_update().filter(facility=request.facility,pk=pk).first()
+            if not run: raise NotFound()
+            if run.status != PayrollRun.Status.DRAFT: raise ValidationError("Only draft payroll runs can be approved.")
+            if not run.items.exists(): raise ValidationError("Cannot approve an empty payroll run.")
+            run.status, run.approved_by, run.approved_at = PayrollRun.Status.APPROVED, request.user, timezone.now()
+            run.save(update_fields=["status","approved_by","approved_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PAYROLL_RUN_APPROVED", resource_type="PayrollRun", resource_id=str(run.id), metadata={"net_total":str(run.net_total)})
+        return Response(PayrollRunSerializer(run).data)
