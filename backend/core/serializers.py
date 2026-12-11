@@ -524,3 +524,92 @@ class InsuranceClaimSettlementSerializer(serializers.ModelSerializer):
         if attrs["amount"] <= 0:
             raise serializers.ValidationError({"amount": "Settlement must be greater than zero."})
         return attrs
+
+
+from .models import Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine
+
+class SupplierSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Supplier
+        fields = ["id", "supplier_code", "name", "contact_name", "email", "phone", "address", "tax_identifier", "active", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class PurchaseOrderLineInputSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    class Meta:
+        model = PurchaseOrderLine
+        fields = ["id", "item", "item_name", "description", "quantity_ordered", "quantity_received", "unit_cost"]
+        read_only_fields = ["id", "item_name", "quantity_received"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        item = attrs.get("item")
+        if request and item and item.facility_id != request.facility.id:
+            raise serializers.ValidationError({"item": "Inventory item belongs to another facility."})
+        if attrs.get("quantity_ordered", 0) <= 0 or attrs.get("unit_cost", 0) < 0:
+            raise serializers.ValidationError("Quantity must be positive and unit cost cannot be negative.")
+        return attrs
+
+
+class PurchaseOrderSerializer(serializers.ModelSerializer):
+    lines = PurchaseOrderLineInputSerializer(many=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    total_amount = serializers.SerializerMethodField()
+    class Meta:
+        model = PurchaseOrder
+        fields = ["id", "order_number", "supplier", "supplier_name", "status", "order_date", "expected_date",
+                  "notes", "lines", "total_amount", "approved_at", "created_at"]
+        read_only_fields = ["id", "status", "supplier_name", "total_amount", "approved_at", "created_at"]
+    def get_total_amount(self, obj):
+        return sum((line.quantity_ordered * line.unit_cost for line in obj.lines.all()), Decimal("0.00"))
+    def validate(self, attrs):
+        request = self.context.get("request")
+        supplier = attrs.get("supplier", getattr(self.instance, "supplier", None))
+        if request and supplier and supplier.facility_id != request.facility.id:
+            raise serializers.ValidationError({"supplier": "Supplier belongs to another facility."})
+        if self.instance and self.instance.status != PurchaseOrder.Status.DRAFT:
+            raise serializers.ValidationError("Only draft purchase orders can be edited.")
+        if not attrs.get("lines") and not (self.instance and self.instance.lines.exists()):
+            raise serializers.ValidationError({"lines": "At least one order line is required."})
+        return attrs
+    def create(self, validated_data):
+        lines = validated_data.pop("lines")
+        order = PurchaseOrder.objects.create(**validated_data)
+        for line in lines: PurchaseOrderLine.objects.create(purchase_order=order, **line)
+        return order
+    def update(self, instance, validated_data):
+        lines = validated_data.pop("lines", None)
+        for key, value in validated_data.items(): setattr(instance, key, value)
+        instance.save()
+        if lines is not None:
+            instance.lines.all().delete()
+            for line in lines: PurchaseOrderLine.objects.create(purchase_order=instance, **line)
+        return instance
+
+
+class GoodsReceiptLineInputSerializer(serializers.Serializer):
+    purchase_order_line = serializers.UUIDField()
+    quantity_received = serializers.DecimalField(max_digits=16, decimal_places=3)
+    batch_number = serializers.CharField(max_length=80)
+    expiry_date = serializers.DateField(required=False, allow_null=True)
+    def validate_quantity_received(self, value):
+        if value <= 0: raise serializers.ValidationError("Received quantity must be positive.")
+        return value
+
+
+class GoodsReceiptCreateSerializer(serializers.Serializer):
+    purchase_order = serializers.UUIDField()
+    location = serializers.UUIDField()
+    receipt_number = serializers.CharField(max_length=80)
+    supplier_delivery_reference = serializers.CharField(required=False, allow_blank=True)
+    lines = GoodsReceiptLineInputSerializer(many=True)
+    def validate(self, attrs):
+        if not attrs.get("lines"): raise serializers.ValidationError({"lines": "At least one received line is required."})
+        return attrs
+
+
+class GoodsReceiptSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GoodsReceipt
+        fields = ["id", "purchase_order", "location", "receipt_number", "supplier_delivery_reference", "received_at", "created_at"]
+        read_only_fields = ["id", "received_at", "created_at"]
