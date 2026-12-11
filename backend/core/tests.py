@@ -834,3 +834,35 @@ class HumanResourcesWorkflowTests(TestCase):
             "decision": "REJECTED"
         }, format="json", **self.headers)
         self.assertEqual(repeated.status_code, 400)
+
+
+class DocumentExportTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="export-user", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="EXPORT_TEST", name="Export test role")
+        permission = Permission.objects.create(code="EXPORT.PATIENTS", description="Export patient register")
+        RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="export-test", name="Export Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        Patient.objects.create(facility=self.facility, medical_record_number="EXP-SYN-001", given_name="Synthetic", family_name="Patient", phone="0700000000")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_patient_register_exports_to_pdf_docx_and_xlsx_with_audit(self):
+        expected = {
+            "pdf": "application/pdf",
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        for fmt, content_type in expected.items():
+            response = self.client.get(f"/api/v1/exports/patients/?format={fmt}", **self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], content_type)
+            self.assertTrue(len(response.content) > 100)
+            self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(AuditEvent.objects.filter(facility=self.facility, action="DATA_EXPORT_GENERATED").count(), 3)
+
+    def test_export_requires_dataset_permission(self):
+        response = self.client.get("/api/v1/exports/invoices/?format=xlsx", **self.headers)
+        self.assertEqual(response.status_code, 403)
