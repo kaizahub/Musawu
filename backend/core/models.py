@@ -398,6 +398,30 @@ class JournalLine(models.Model):
         indexes = [models.Index(fields=["account", "entry"])]
 
 
+class FinancialAccountMapping(models.Model):
+    """Facility-approved debit/credit accounts for automatic source-event posting."""
+    class Event(models.TextChoices):
+        INVOICE_ISSUED = "INVOICE_ISSUED", "Invoice issued"
+        PAYMENT_CASH = "PAYMENT_CASH", "Cash payment"
+        PAYMENT_MOBILE_MONEY = "PAYMENT_MOBILE_MONEY", "Mobile money payment"
+        PAYMENT_CARD = "PAYMENT_CARD", "Card payment"
+        PAYMENT_BANK_TRANSFER = "PAYMENT_BANK_TRANSFER", "Bank transfer payment"
+        PAYMENT_INSURANCE = "PAYMENT_INSURANCE", "Insurance payment"
+        PAYMENT_OTHER = "PAYMENT_OTHER", "Other payment"
+        PAYMENT_REFUND = "PAYMENT_REFUND", "Payment refund"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="financial_account_mappings")
+    event_type = models.CharField(max_length=32, choices=Event.choices)
+    debit_account = models.ForeignKey(ChartOfAccount, on_delete=models.PROTECT, related_name="debit_event_mappings")
+    credit_account = models.ForeignKey(ChartOfAccount, on_delete=models.PROTECT, related_name="credit_event_mappings")
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="updated_financial_mappings")
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "event_type"], name="uq_fin_map_fac_event")]
+        indexes = [models.Index(fields=["facility", "active"])]
+
+
 class InventoryItem(models.Model):
     class Category(models.TextChoices):
         MEDICINE = "MEDICINE", "Medicine"
