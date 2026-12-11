@@ -704,3 +704,23 @@ class MedicationAdministrationSerializer(serializers.ModelSerializer):
             if not attrs.get("route"):
                 attrs["route"] = line.route
         return attrs
+
+
+from .models import FinancialAccountMapping
+
+class FinancialAccountMappingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FinancialAccountMapping
+        fields = ["id", "event_type", "debit_account", "credit_account", "active", "updated_at"]
+        read_only_fields = ["id", "updated_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        debit = attrs.get("debit_account")
+        credit = attrs.get("credit_account")
+        if debit and credit and debit.pk == credit.pk:
+            raise serializers.ValidationError("Debit and credit accounts must be different.")
+        if request:
+            for field, account in (("debit_account", debit), ("credit_account", credit)):
+                if account and (account.facility_id != request.facility.id or not account.active or not account.allow_posting):
+                    raise serializers.ValidationError({field: "Choose an active posting account from this facility."})
+        return attrs
