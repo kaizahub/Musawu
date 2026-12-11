@@ -685,3 +685,92 @@ class PaymentRefund(models.Model):
             models.UniqueConstraint(fields=["facility", "refund_number"], name="uq_refund_facility_number"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_payment_refund_positive"),
         ]
+
+
+class InsuranceProvider(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="insurance_providers")
+    name = models.CharField(max_length=180)
+    provider_code = models.CharField(max_length=60)
+    contact_email = models.EmailField(blank=True)
+    contact_phone = models.CharField(max_length=40, blank=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "provider_code"], name="uq_insurer_facility_code")]
+        ordering = ["name"]
+
+
+class InsurancePolicy(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="insurance_policies")
+    provider = models.ForeignKey(InsuranceProvider, on_delete=models.PROTECT, related_name="policies")
+    policy_number = models.CharField(max_length=100)
+    member_number = models.CharField(max_length=100, blank=True)
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="insurance_policies")
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    coverage_limit = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "provider", "policy_number"], name="uq_policy_facility_provider_number")]
+        indexes = [models.Index(fields=["facility", "patient", "active"], name="core_policy_fac_pat_active_idx")]
+
+
+class InsuranceClaim(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        SUBMITTED = "SUBMITTED", "Submitted"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        PARTIALLY_APPROVED = "PARTIALLY_APPROVED", "Partially approved"
+        REJECTED = "REJECTED", "Rejected"
+        PARTIALLY_SETTLED = "PARTIALLY_SETTLED", "Partially settled"
+        SETTLED = "SETTLED", "Settled"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="insurance_claims")
+    policy = models.ForeignKey(InsurancePolicy, on_delete=models.PROTECT, related_name="claims")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="insurance_claims")
+    claim_number = models.CharField(max_length=80)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    decision_at = models.DateTimeField(null=True, blank=True)
+    claimed_amount = models.DecimalField(max_digits=18, decimal_places=2)
+    approved_amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    insurer_reference = models.CharField(max_length=120, blank=True)
+    decision_notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_insurance_claims")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "claim_number"], name="uq_claim_facility_number"),
+            models.CheckConstraint(condition=models.Q(claimed_amount__gt=0), name="ck_claim_amount_positive"),
+            models.CheckConstraint(condition=models.Q(approved_amount__gte=0), name="ck_claim_approved_nonnegative"),
+        ]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"], name="core_claim_fac_status_idx")]
+
+
+class InsuranceClaimSettlement(models.Model):
+    class Method(models.TextChoices):
+        BANK_TRANSFER = "BANK_TRANSFER", "Bank transfer"
+        MOBILE_MONEY = "MOBILE_MONEY", "Mobile money"
+        CHEQUE = "CHEQUE", "Cheque"
+        OTHER = "OTHER", "Other"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="insurance_settlements")
+    claim = models.ForeignKey(InsuranceClaim, on_delete=models.PROTECT, related_name="settlements")
+    settlement_number = models.CharField(max_length=80)
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    method = models.CharField(max_length=20, choices=Method.choices)
+    reference = models.CharField(max_length=120, blank=True)
+    received_at = models.DateTimeField(default=timezone.now)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_insurance_settlements")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "settlement_number"], name="uq_ins_settle_fac_number"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="ck_ins_settlement_positive"),
+        ]
+        indexes = [models.Index(fields=["facility", "-received_at"], name="core_ins_set_fac_received_idx")]
