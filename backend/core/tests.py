@@ -857,13 +857,15 @@ class DocumentExportTests(TestCase):
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
         for fmt, content_type in expected.items():
-            response = self.client.get(reverse("export-patients") + f"?format={fmt}", **self.headers)
-            self.assertEqual(response.status_code, 200, response.content[:1000])
+            export_url = reverse("export-patients")
+            response = self.client.get(export_url + f"?format={fmt}", **self.headers)
+            self.assertEqual(response.status_code, 200, {"url": export_url, "resolver": resolve(export_url).func.view_class.__name__, "response": response.content[:1000]})
             self.assertEqual(response["Content-Type"], content_type)
             self.assertTrue(len(response.content) > 100)
             self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(AuditEvent.objects.filter(facility=self.facility, action="DATA_EXPORT_GENERATED").count(), 3)
 
     def test_export_requires_dataset_permission(self):
-        response = self.client.get(reverse("export-invoices") + "?format=xlsx", **self.headers)
-        self.assertEqual(response.status_code, 403, response.content[:1000])
+        export_url = reverse("export-invoices")
+        response = self.client.get(export_url + "?format=xlsx", **self.headers)
+        self.assertEqual(response.status_code, 403, {"url": export_url, "resolver": resolve(export_url).func.view_class.__name__, "response": response.content[:1000]})
