@@ -29,7 +29,9 @@ class FacilityScopedView:
 class FacilityDocumentExportView(APIView):
     """Generate a permission-checked facility report in PDF, DOCX or XLSX."""
     permission_classes = [IsAuthenticated]
-    def get(self, request, dataset):
+    dataset = None
+    def get(self, request, *args, **kwargs):
+        dataset = self.dataset
         from rest_framework.exceptions import PermissionDenied, ValidationError
         import uuid
         try:
@@ -74,19 +76,6 @@ class FacilityDocumentExportView(APIView):
         response["X-Content-Type-Options"] = "nosniff"
         return response
 
-
-
-class PatientRegisterExportView(FacilityDocumentExportView):
-    def get(self, request, *args, **kwargs):
-        return FacilityDocumentExportView.get(self, request, "patients")
-
-class InvoiceRegisterExportView(FacilityDocumentExportView):
-    def get(self, request, *args, **kwargs):
-        return FacilityDocumentExportView.get(self, request, "invoices")
-
-class StaffDirectoryExportView(FacilityDocumentExportView):
-    def get(self, request, *args, **kwargs):
-        return FacilityDocumentExportView.get(self, request, "staff")
 
 
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
