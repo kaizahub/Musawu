@@ -724,3 +724,90 @@ class FinancialAccountMappingSerializer(serializers.ModelSerializer):
                 if account and (account.facility_id != request.facility.id or not account.active or not account.allow_posting):
                     raise serializers.ValidationError({field: "Choose an active posting account from this facility."})
         return attrs
+
+
+from .models import EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, Membership
+
+class EmployeeProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EmployeeProfile
+        fields = ["id", "user", "department", "employee_number", "given_name", "family_name", "email", "phone", "designation", "employment_status", "hire_date", "end_date", "professional_registration", "notes", "created_at"]
+        read_only_fields = ["id", "employment_status", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request:
+            department = attrs.get("department")
+            if department and department.facility_id != request.facility.id:
+                raise serializers.ValidationError({"department": "Department belongs to another facility."})
+            user = attrs.get("user")
+            if user and not Membership.objects.filter(facility=request.facility, user=user, status="ACTIVE").exists():
+                raise serializers.ValidationError({"user": "Linked user must have an active membership in this facility."})
+        if attrs.get("end_date") and attrs.get("hire_date") and attrs["end_date"] < attrs["hire_date"]:
+            raise serializers.ValidationError({"end_date": "Employment end date cannot precede hire date."})
+        return attrs
+
+class EmploymentContractSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EmploymentContract
+        fields = ["id", "employee", "contract_number", "start_date", "end_date", "pay_frequency", "base_pay", "currency_code", "status", "approved_by", "approved_at", "created_at"]
+        read_only_fields = ["id", "status", "approved_by", "approved_at", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        employee = attrs.get("employee")
+        if request and employee and employee.facility_id != request.facility.id:
+            raise serializers.ValidationError({"employee": "Employee belongs to another facility."})
+        if attrs.get("end_date") and attrs.get("start_date") and attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError({"end_date": "Contract end date cannot precede its start date."})
+        return attrs
+
+class WorkShiftSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkShift
+        fields = ["id", "code", "name", "start_time", "end_time", "grace_minutes", "active"]
+        read_only_fields = ["id"]
+
+class ShiftAssignmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ShiftAssignment
+        fields = ["id", "employee", "shift", "shift_date", "status", "assigned_by", "created_at"]
+        read_only_fields = ["id", "status", "assigned_by", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request:
+            if attrs["employee"].facility_id != request.facility.id or attrs["shift"].facility_id != request.facility.id:
+                raise serializers.ValidationError("Employee and shift must belong to the selected facility.")
+            if not attrs["shift"].active:
+                raise serializers.ValidationError({"shift": "Cannot assign an inactive shift."})
+        return attrs
+
+class AttendanceRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AttendanceRecord
+        fields = ["id", "employee", "assignment", "attendance_date", "check_in", "check_out", "status", "notes", "recorded_by", "recorded_at"]
+        read_only_fields = ["id", "recorded_by", "recorded_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        employee, assignment = attrs.get("employee"), attrs.get("assignment")
+        if request and employee and employee.facility_id != request.facility.id:
+            raise serializers.ValidationError({"employee": "Employee belongs to another facility."})
+        if assignment and (assignment.employee_id != employee.id or assignment.facility_id != request.facility.id):
+            raise serializers.ValidationError({"assignment": "Assignment must belong to this employee and facility."})
+        if attrs.get("check_out") and attrs.get("check_in") and attrs["check_out"] < attrs["check_in"]:
+            raise serializers.ValidationError({"check_out": "Check-out cannot precede check-in."})
+        return attrs
+
+class LeaveRequestSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LeaveRequest
+        fields = ["id", "employee", "leave_type", "start_date", "end_date", "reason", "status", "reviewed_by", "reviewed_at", "review_notes", "created_at"]
+        read_only_fields = ["id", "status", "reviewed_by", "reviewed_at", "review_notes", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        employee = attrs.get("employee")
+        if request and employee and employee.facility_id != request.facility.id:
+            raise serializers.ValidationError({"employee": "Employee belongs to another facility."})
+        if attrs.get("end_date") and attrs.get("start_date") and attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError({"end_date": "Leave end date cannot precede start date."})
+        if not attrs.get("reason", "").strip():
+            raise serializers.ValidationError({"reason": "A reason is required."})
+        return attrs
