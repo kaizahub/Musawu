@@ -869,3 +869,46 @@ class DocumentExportTests(TestCase):
         export_url = reverse("export-invoices")
         response = self.client.get(export_url + "?format=xlsx", **self.headers)
         self.assertEqual(response.status_code, 403, {"url": export_url, "resolver": resolve(export_url).func.view_class.__name__, "response": response.content[:1000]})
+
+
+class PayrollWorkflowTests(TestCase):
+    def setUp(self):
+        from datetime import date
+        from .models import EmployeeProfile, EmploymentContract
+        self.user = User.objects.create_user(username="payroll-user", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="PAYROLL_TEST", name="Payroll test role")
+        codes = ["HR.PAYROLL.RULE.READ","HR.PAYROLL.RULE.MANAGE","HR.PAYROLL.RUN.READ","HR.PAYROLL.RUN.CREATE","HR.PAYROLL.RUN.APPROVE"]
+        for code in codes:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="payroll-test", name="Payroll Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.employee = EmployeeProfile.objects.create(facility=self.facility, employee_number="EMP-001", given_name="Synthetic", family_name="Worker", designation="Nurse", hire_date=date(2025,1,1), created_by=self.user)
+        EmploymentContract.objects.create(facility=self.facility, employee=self.employee, contract_number="CON-001", start_date=date(2025,1,1), pay_frequency="MONTHLY", base_pay=Decimal("1000000.00"), currency_code="UGX", status="ACTIVE", created_by=self.user)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_monthly_payroll_uses_configured_effective_dated_rules_and_requires_approval(self):
+        from datetime import date
+        from .models import PayrollRule, PayrollRun, PayrollItem
+        PayrollRule.objects.create(facility=self.facility, code="STAFF_DEDUCTION", name="Configured employee deduction", rate_percent=5, effective_from=date(2026,1,1), created_by=self.user)
+        PayrollRule.objects.create(facility=self.facility, code="EMPLOYER_CONTRIB", name="Configured employer contribution", rate_percent=10, employer_contribution=True, effective_from=date(2026,1,1), created_by=self.user)
+        response = self.client.post("/api/v1/hr/payroll/runs/", {"period_start":"2026-01-01","period_end":"2026-01-31"}, format="json", **self.headers)
+        self.assertEqual(response.status_code, 201, response.content[:1000])
+        run = PayrollRun.objects.get(facility=self.facility, period_start=date(2026,1,1))
+        item = PayrollItem.objects.get(payroll_run=run, employee=self.employee)
+        self.assertEqual(item.gross_pay, Decimal("1000000.00"))
+        self.assertEqual(item.employee_deductions, Decimal("50000.00"))
+        self.assertEqual(item.employer_contributions, Decimal("100000.00"))
+        self.assertEqual(item.net_pay, Decimal("950000.00"))
+        self.assertEqual(run.status, PayrollRun.Status.DRAFT)
+        approved = self.client.post(f"/api/v1/hr/payroll/runs/{run.id}/approve/", {}, format="json", **self.headers)
+        self.assertEqual(approved.status_code, 200, approved.content[:1000])
+        run.refresh_from_db()
+        self.assertEqual(run.status, PayrollRun.Status.APPROVED)
+        self.assertEqual(AuditEvent.objects.filter(facility=self.facility, action="PAYROLL_RUN_APPROVED").count(), 1)
+
+    def test_payroll_rejects_partial_month_period(self):
+        response = self.client.post("/api/v1/hr/payroll/runs/", {"period_start":"2026-01-02","period_end":"2026-01-31"}, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
