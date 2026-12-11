@@ -2,7 +2,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient
+from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent
 
 class FacilityIsolationTests(TestCase):
     def setUp(self):
