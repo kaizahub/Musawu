@@ -40,6 +40,12 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `POST /api/v1/clinical/encounters/{uuid}/sign/` — sign an encounter as its assigned clinician; signed records are locked.
 - `GET/POST /api/v1/clinical/allergies/` — list/record patient allergies (optional patient filter).
 - `GET/POST /api/v1/clinical/observations/` — list/record vital signs and observations (optional patient filter). Supported codes: BP_SYS, BP_DIA, PULSE, TEMPERATURE, SPO2, RESP_RATE, HEIGHT, WEIGHT, GLUCOSE.
+- `GET/POST /api/v1/laboratory/tests/` — list/create facility-specific laboratory test catalogue entries.
+- `GET/POST /api/v1/laboratory/orders/` — list/create orders with multiple test-definition IDs.
+- `GET/POST /api/v1/laboratory/specimens/` — list/record specimen collection and accession details.
+- `POST /api/v1/laboratory/specimens/{uuid}/receive/` — record laboratory receipt of a collected specimen.
+- `GET/POST /api/v1/laboratory/results/` — list/enter test results.
+- `POST /api/v1/laboratory/results/{uuid}/verify/` — independent verification; the person entering a result cannot verify that same result.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
