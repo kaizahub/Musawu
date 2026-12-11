@@ -502,7 +502,6 @@ class MedicationOrder(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["facility", "prescription_number"], name="uq_prescription_facility_number")]
-        indexes = [models.Index(fields=["facility", "status", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
 
 
 class MedicationOrderLine(models.Model):
