@@ -505,3 +505,17 @@ class RevenueCycleTests(TestCase):
             "reason": "Synthetic excessive refund"
         }, format="json", **self.headers)
         self.assertEqual(too_much_refund.status_code, 400)
+
+
+    def test_full_payment_retry_remains_idempotent_after_invoice_is_paid(self):
+        invoice = self.create_and_issue_invoice()
+        payload = {"invoice": invoice["id"], "receipt_number": "RCT-SYN-FULL", "idempotency_key": "test-payment-full",
+                   "amount": "70000.00", "method": "MOBILE_MONEY", "reference": "SYNTHETIC-REF"}
+        first = self.client.post("/api/v1/billing/payments/", payload, format="json", **self.headers)
+        self.assertEqual(first.status_code, 201, first.data)
+        retry = self.client.post("/api/v1/billing/payments/", payload, format="json", **self.headers)
+        self.assertEqual(retry.status_code, 200, retry.data)
+        self.assertEqual(PatientPayment.objects.filter(invoice_id=invoice["id"]).count(), 1)
+        changed = {**payload, "amount": "69000.00"}
+        conflict = self.client.post("/api/v1/billing/payments/", changed, format="json", **self.headers)
+        self.assertEqual(conflict.status_code, 409)
