@@ -613,3 +613,94 @@ class GoodsReceiptSerializer(serializers.ModelSerializer):
         model = GoodsReceipt
         fields = ["id", "purchase_order", "location", "receipt_number", "supplier_delivery_reference", "received_at", "created_at"]
         read_only_fields = ["id", "received_at", "created_at"]
+
+
+from .models import NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
+
+class NursingCarePlanSerializer(serializers.ModelSerializer):
+    tasks = serializers.SerializerMethodField()
+    class Meta:
+        model = NursingCarePlan
+        fields = ["id", "patient", "admission", "encounter", "problem_or_need", "goals",
+                  "interventions", "review_at", "status", "tasks", "created_at", "updated_at"]
+        read_only_fields = ["id", "status", "tasks", "created_at", "updated_at"]
+    def get_tasks(self, obj):
+        return NursingCareTaskSerializer(obj.tasks.all(), many=True, context=self.context).data
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient = attrs.get("patient", getattr(self.instance, "patient", None))
+        admission = attrs.get("admission", getattr(self.instance, "admission", None))
+        encounter = attrs.get("encounter", getattr(self.instance, "encounter", None))
+        if request and patient and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        if admission and (admission.patient_id != patient.id or request and admission.facility_id != request.facility.id):
+            raise serializers.ValidationError({"admission": "Admission must belong to this patient and facility."})
+        if encounter and (encounter.patient_id != patient.id or request and encounter.facility_id != request.facility.id):
+            raise serializers.ValidationError({"encounter": "Encounter must belong to this patient and facility."})
+        return attrs
+
+
+class NursingCareTaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NursingCareTask
+        fields = ["id", "care_plan", "description", "due_at", "assigned_to", "status", "outcome", "completed_by", "completed_at", "created_at"]
+        read_only_fields = ["id", "status", "outcome", "completed_by", "completed_at", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        plan = attrs.get("care_plan")
+        assignee = attrs.get("assigned_to")
+        if request and plan and plan.facility_id != request.facility.id:
+            raise serializers.ValidationError({"care_plan": "Care plan belongs to another facility."})
+        if request and assignee and not Membership.objects.filter(facility=request.facility, user=assignee, status="ACTIVE").exists():
+            raise serializers.ValidationError({"assigned_to": "Assigned user must be an active member of this facility."})
+        return attrs
+
+
+class NursingNoteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NursingNote
+        fields = ["id", "patient", "admission", "note_type", "note", "escalation_required", "escalation_details", "recorded_by", "recorded_at"]
+        read_only_fields = ["id", "recorded_by", "recorded_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        patient = attrs["patient"]
+        admission = attrs.get("admission")
+        if request and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError({"patient": "Patient belongs to another facility."})
+        if admission and (admission.patient_id != patient.id or request and admission.facility_id != request.facility.id):
+            raise serializers.ValidationError({"admission": "Admission must belong to this patient and facility."})
+        if attrs.get("escalation_required") and not attrs.get("escalation_details", "").strip():
+            raise serializers.ValidationError({"escalation_details": "Document the escalation concern."})
+        return attrs
+
+
+class MedicationAdministrationSerializer(serializers.ModelSerializer):
+    patient_id = serializers.UUIDField(source="order_line.order.patient_id", read_only=True)
+    prescribed_dose = serializers.CharField(source="order_line.dose", read_only=True)
+    prescribed_route = serializers.CharField(source="order_line.route", read_only=True)
+    class Meta:
+        model = MedicationAdministration
+        fields = ["id", "order_line", "patient_id", "prescribed_dose", "prescribed_route",
+                  "scheduled_at", "administered_at", "status", "dose_administered", "route", "reason", "notes", "administered_by", "created_at"]
+        read_only_fields = ["id", "patient_id", "prescribed_dose", "prescribed_route", "administered_by", "created_at"]
+    def validate(self, attrs):
+        request = self.context.get("request")
+        line = attrs["order_line"]
+        order = line.order
+        if request and order.facility_id != request.facility.id:
+            raise serializers.ValidationError({"order_line": "Prescription belongs to another facility."})
+        if order.status != MedicationOrder.Status.ISSUED:
+            raise serializers.ValidationError({"order_line": "Only issued prescriptions can be recorded on the administration chart."})
+        if not order.allergy_reviewed_at:
+            raise serializers.ValidationError({"order_line": "A pharmacist allergy review must be recorded before administration."})
+        status = attrs["status"]
+        if status != MedicationAdministration.Status.GIVEN and not attrs.get("reason", "").strip():
+            raise serializers.ValidationError({"reason": "A reason is required when a dose is not given."})
+        if status == MedicationAdministration.Status.GIVEN:
+            if not attrs.get("administered_at"):
+                attrs["administered_at"] = timezone.now()
+            if not attrs.get("dose_administered"):
+                attrs["dose_administered"] = line.dose
+            if not attrs.get("route"):
+                attrs["route"] = line.route
+        return attrs
