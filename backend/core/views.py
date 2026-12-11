@@ -1,14 +1,14 @@
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Q, Sum, F
 from django.utils import timezone
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -596,3 +596,106 @@ class StockBalanceView(FacilityScopedView, APIView):
             row["reorder_alert"] = item_totals[row["item_id"]] <= next(b.item.reorder_level for b in batches if str(b.item_id) == row["item_id"])
         AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_BALANCE_VIEWED", resource_type="InventoryReport", metadata={"location": location_id or "ALL"})
         return Response({"currency": request.facility.currency_code, "rows": rows, "items_below_reorder_level": sorted({row["item"] for row in rows if row["reorder_alert"]})})
+
+
+class MedicationOrderListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = MedicationOrderSerializer
+    required_permissions_by_method = {"GET": "PHARMACY.ORDER.READ", "POST": "CLINICAL.MEDICATION.CREATE"}
+    def get_queryset(self):
+        qs = MedicationOrder.objects.filter(facility=self.request.facility).select_related("patient", "prescriber").prefetch_related("lines__item").order_by("-created_at")
+        patient_id = self.request.query_params.get("patient")
+        if patient_id: qs = qs.filter(patient_id=patient_id)
+        return qs
+    def perform_create(self, serializer):
+        order = serializer.save(facility=self.request.facility, prescriber=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="MEDICATION_ORDER_CREATED", resource_type="MedicationOrder", resource_id=str(order.id))
+
+
+class IssueMedicationOrderView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "CLINICAL.MEDICATION.ISSUE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError, PermissionDenied
+        with transaction.atomic():
+            order = MedicationOrder.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not order: raise NotFound()
+            if order.prescriber_id != request.user.id:
+                raise PermissionDenied("Only the prescribing clinician may issue this medication order.")
+            if order.status != MedicationOrder.Status.DRAFT:
+                raise ValidationError("Only draft medication orders can be issued.")
+            if not order.lines.exists():
+                raise ValidationError("A medication order must contain at least one medicine.")
+            order.status = MedicationOrder.Status.ISSUED
+            order.issued_at = timezone.now()
+            order.save(update_fields=["status", "issued_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="MEDICATION_ORDER_ISSUED", resource_type="MedicationOrder", resource_id=str(order.id))
+        return Response(MedicationOrderSerializer(order).data)
+
+
+class ReviewMedicationAllergiesView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "PHARMACY.ORDER.ALLERGY_REVIEW"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        notes = str(request.data.get("review_notes", "")).strip()
+        if not notes:
+            raise ValidationError({"review_notes": "Record what was checked during the allergy review."})
+        with transaction.atomic():
+            order = MedicationOrder.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not order: raise NotFound()
+            if order.status not in {MedicationOrder.Status.ISSUED, MedicationOrder.Status.PARTIALLY_DISPENSED}:
+                raise ValidationError("Only issued medication orders can undergo pharmacy review.")
+            order.allergy_reviewed_by = request.user
+            order.allergy_reviewed_at = timezone.now()
+            order.allergy_review_notes = notes
+            order.save(update_fields=["allergy_reviewed_by", "allergy_reviewed_at", "allergy_review_notes"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="MEDICATION_ALLERGY_REVIEW_RECORDED", resource_type="MedicationOrder", resource_id=str(order.id))
+        return Response(MedicationOrderSerializer(order).data)
+
+
+class DispenseMedicationView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "PHARMACY.DISPENSE.CREATE"}
+    def post(self, request):
+        from rest_framework.exceptions import NotFound, ValidationError
+        serializer = MedicationDispenseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            line = MedicationOrderLine.objects.select_for_update().select_related("order", "item").filter(pk=data["order_line"], order__facility=request.facility).first()
+            if not line: raise NotFound()
+            order = MedicationOrder.objects.select_for_update().get(pk=line.order_id)
+            if order.status not in {MedicationOrder.Status.ISSUED, MedicationOrder.Status.PARTIALLY_DISPENSED}:
+                raise ValidationError("Only issued medication orders can be dispensed.")
+            if not order.allergy_reviewed_at:
+                raise ValidationError("A pharmacist must record the allergy review before dispensing.")
+            batch = StockBatch.objects.select_for_update().filter(facility=request.facility, pk=data["batch"], active=True).select_related("item").first()
+            location = StockLocation.objects.filter(facility=request.facility, pk=data["location"], active=True).first()
+            if not batch or not location or batch.item_id != line.item_id:
+                raise ValidationError("Select an active batch of the prescribed medicine and an active facility location.")
+            if batch.expiry_date and batch.expiry_date < timezone.localdate():
+                raise ValidationError("Expired medicine cannot be dispensed.")
+            remaining = line.quantity_prescribed - line.quantity_dispensed
+            if data["quantity"] > remaining:
+                raise ValidationError({"quantity": f"Quantity exceeds the unfilled prescription balance of {remaining}."})
+            totals = StockMovement.objects.filter(batch=batch, location=location).aggregate(
+                incoming=Sum("quantity", filter=Q(direction=StockMovement.Direction.IN)),
+                outgoing=Sum("quantity", filter=Q(direction=StockMovement.Direction.OUT)))
+            available = (totals["incoming"] or Decimal("0")) - (totals["outgoing"] or Decimal("0"))
+            if data["quantity"] > available:
+                raise ValidationError({"quantity": f"Insufficient stock. Available quantity: {available}."})
+            movement = StockMovement.objects.create(facility=request.facility, item=line.item, batch=batch,
+                location=location, direction=StockMovement.Direction.OUT, movement_type=StockMovement.MovementType.ISSUE,
+                quantity=data["quantity"], unit_cost=batch.unit_cost, reference_type="MEDICATION_DISPENSE",
+                reference_id=str(order.id), reason="Prescription dispense", created_by=request.user)
+            dispense = MedicationDispense.objects.create(order_line=line, batch=batch, location=location,
+                stock_movement=movement, quantity=data["quantity"], dispensed_by=request.user)
+            line.quantity_dispensed += data["quantity"]
+            line.save(update_fields=["quantity_dispensed"])
+            if not order.lines.filter(quantity_dispensed__lt=F("quantity_prescribed")).exists():
+                order.status = MedicationOrder.Status.DISPENSED
+            else:
+                order.status = MedicationOrder.Status.PARTIALLY_DISPENSED
+            order.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="MEDICATION_DISPENSED", resource_type="MedicationDispense", resource_id=str(dispense.id), metadata={"prescription": str(order.id), "quantity": str(dispense.quantity)})
+        return Response({"dispense_id": str(dispense.id), "prescription_number": order.prescription_number,
+            "medicine": line.item.name, "quantity_dispensed": str(dispense.quantity),
+            "remaining_prescription_quantity": str(line.quantity_prescribed-line.quantity_dispensed),
+            "order_status": order.status}, status=201)
