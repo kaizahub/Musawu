@@ -6,13 +6,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(DEBUG=(bool, False))
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="unsafe-development-key-change-before-use")
 DEBUG = env("DJANGO_DEBUG", default=False)
+SECRET_KEY = env("DJANGO_SECRET_KEY", default="unsafe-development-key-change-before-use")
+if not DEBUG and SECRET_KEY == "unsafe-development-key-change-before-use":
+    raise RuntimeError("DJANGO_SECRET_KEY must be configured when DEBUG is false.")
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "rest_framework_simplejwt", "core",
+    "rest_framework", "rest_framework_simplejwt", "rest_framework_simplejwt.token_blacklist", "core",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
