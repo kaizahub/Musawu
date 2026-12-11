@@ -70,3 +70,18 @@ For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-
 ## Current limitations
 
 This is an initial backend slice, not a production hospital release. It does not yet include user invitation and MFA, token revocation, complete permission administration, formal amendment workflow for signed encounters, prescriptions, laboratory verification, admissions, accounting posting services, bank reconciliation, private document storage, or one-click audit pack generation. Audit event immutability still requires database grants/triggers and a hardened operational pipeline. Run and extend automated tests, review migrations, and complete security/clinical governance before real patient data is used.
+
+
+## Inpatient workflows
+
+The API now includes facility-scoped ward, bed and admission operations:
+
+- `GET/POST /api/v1/inpatient/wards/` — read and configure wards.
+- `GET/POST /api/v1/inpatient/beds/` — list/create beds; filter with `?ward=<uuid>` or `?status=AVAILABLE`.
+- `GET/POST /api/v1/inpatient/admissions/` — view active/history admissions and admit a patient to an available bed.
+- `POST /api/v1/inpatient/admissions/{id}/transfer/` — move an active admission to another available bed; a reason is mandatory.
+- `POST /api/v1/inpatient/admissions/{id}/discharge/` — discharge an active admission; a discharge summary is mandatory.
+
+Every request still requires an authenticated user, an active facility membership and the `X-Facility-ID` header. Inpatient actions have dedicated `INPATIENT.*` permissions. Admission, transfer and discharge operations are transactional, lock the relevant rows, maintain bed status and create audit events. Database constraints prevent a patient having more than one active admission and a bed having more than one active admission.
+
+The current implementation is a backend workflow foundation. It does not yet provide nursing care plans, medication administration records (eMAR), observation escalation, theatre scheduling, ICU charting, discharge billing integration or a full bed-management user interface. These must be built and clinically validated before operational use.
