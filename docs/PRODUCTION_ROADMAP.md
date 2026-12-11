@@ -101,21 +101,37 @@ Before live deployment, obtain qualified legal and privacy advice on applicable 
 
 ## 8. Delivery status (updated 11 December 2026)
 
-| Capability | Current repository status |
-|---|---|
-| Authentication, facility membership and API permission checks | Implemented foundation; production identity/MFA hardening remains |
-| Patient and appointment APIs | Implemented foundation |
-| Clinical encounters, observations and allergy records | Implemented foundation; clinical governance and amendments remain |
-| Laboratory order/specimen/result verification | Implemented foundation |
-| Inventory batches, expiry, movements and pharmacy dispensing | Implemented foundation; interaction checking and validated clinical decision support are not present |
-| General ledger, posting and basic statements | Implemented foundation; finance integrations and reversal/reconciliation controls remain |
-| Ward, bed, admission, transfer and discharge APIs | Implemented and covered by automated workflow tests |
-| Browser frontend connected to the authenticated API | Not yet complete; current browser demo remains separate |
-| Billing, insurance, refunds and patient statements | Not yet complete |
-| Procurement, supplier accounts and purchasing workflow | Not yet complete |
-| Nursing eMAR, care plans, theatre, ICU and emergency workflows | Not yet complete |
-| HR, payroll, patient portal and interoperability | Not yet complete |
-| Document export jobs, notifications and advanced analytics | Not yet complete |
-| PostgreSQL integration, security assessment, backup restore and clinical acceptance | Not yet completed |
+| Requested priority | Current implementation status | Remaining work before acceptance |
+|---|---|---|
+| 1. Insurance providers, policies, claims and settlement | **Not implemented.** Billing currently supports patient invoices, payments and refunds only. | Payer/provider and policy master data, eligibility checks, pre-authorisation, claim lines, submission/response lifecycle, remittance allocation, denial/appeal handling, insurer receivables and tests. |
+| 2. Procurement, suppliers, purchase orders and goods received | **Not implemented.** Inventory receipt/issue/transfer workflows exist, but no purchasing lifecycle or supplier subledger. | Supplier records, requisitions, approval matrix, purchase orders, partial receipts, inspection, supplier invoices, returns, three-way matching and accounts payable. |
+| 3. Automatic accounting integration with controlled journal posting | **Partially implemented.** Double-entry journals and manual posting controls exist. Billing transactions do not yet create journals automatically. | Approved account mapping per facility, immutable source references, transactional posting, idempotency, reversal entries, period locks, reconciliation and independent accountant review. Never silently post to arbitrary accounts. |
+| 4. Nursing workflows, medication administration and care plans | **Partially implemented.** Vitals/observations, allergies, inpatient admission and pharmacy dispensing foundations exist. | Nursing assessments, shift handover, care plans, tasks, eMAR administration records, missed-dose reasons, PRN reassessment, escalation and clinical sign-off. |
+| 5. HR, staffing and payroll | **Not implemented.** The browser contains demo staff rows only. | Staff employment records, credential/role verification, contracts, rosters, attendance, leave, payroll rules, statutory deductions, approvals, payslips and secure payroll exports. |
+| 6. PDF, Word and Excel generation | **Not implemented as a governed backend export service.** The browser demo currently exports JSON only. | Permission-checked PDF/DOCX/XLSX jobs, templates, audit history, private file storage, retention, download expiry and output validation. |
+| 7. Browser interface connected to backend | **Not complete.** `index.html` remains a browser-local synthetic demo using localStorage. | Replace local-only CRUD with authenticated API calls; token lifecycle, facility selection, server pagination, validation/error states, loading/offline states, role-aware navigation and end-to-end tests. |
+| 8. PostgreSQL, security and performance validation | **In progress.** Existing CI passed 23 tests and all seven migrations on SQLite. A PostgreSQL 16 service has now been added to CI; its first run is pending. | Confirm PostgreSQL CI passes; add tenant-isolation, concurrency and permission tests; run query/performance tests; review indexes; verify backup/restore; external penetration test; MFA, secrets and storage hardening; clinical and privacy acceptance. |
 
-The latest GitHub Actions backend run completed successfully with 20 automated tests, migration consistency checks and a clean Django system check. That run uses the CI SQLite fallback. It is not evidence of PostgreSQL production readiness, security certification, clinical validation or regulatory compliance.
+### Current backend scope verified
+
+- JWT authentication, facility membership checks, role-based permissions and audit events.
+- Patient registration, appointments, clinical encounters, allergies and observations.
+- Laboratory catalogues, orders, specimens, results and independent verification.
+- Inventory items, stock locations, batches, movements and pharmacy dispensing foundations.
+- Inpatient wards, beds, admissions, transfers and discharge.
+- Chart of accounts, accounting periods, double-entry journal entries, posting and basic financial statements.
+- Patient invoices, invoice lines, payments, refunds, facility scoping, audit events and payment idempotency.
+
+The latest successful SQLite CI run executed **23 tests**, checked migration consistency, applied all seven core migrations and seeded 11 roles with 64 permissions. It did not exercise PostgreSQL. The newly changed workflow runs against PostgreSQL 16; do not treat that validation as passed until the corresponding GitHub Actions run reports success.
+
+### Release gates — no shortcuts
+
+1. All requested domain modules must have real persisted models, API workflows, facility-scoped permissions, audit events, migrations and automated tests. A screen mock-up or roadmap entry is not implementation.
+2. Billing, insurer settlements, procurement, payroll and stock movements must reconcile to approved ledger accounts. Financial postings must be balanced, traceable, idempotent and reversible through controlled reversal entries.
+3. Clinical workflows must be reviewed and accepted by practising clinicians, nurses, pharmacists and laboratory professionals. Software must not autonomously diagnose or prescribe.
+4. The frontend must use the authenticated API for operational records. Demo/localStorage data must be clearly separated from real facility data.
+5. PDF/DOCX/XLSX exports must be access-controlled, audited and stored privately. Never expose patient documents through public URLs.
+6. PostgreSQL migrations, concurrency behaviour, facility isolation, backups and restore must be tested. CI success alone is not a substitute for production operations testing.
+7. Complete independent security and privacy reviews and obtain qualified Ugandan legal/regulatory advice before live patient data is introduced.
+
+**Current release classification: development prototype / integration in progress. Not approved for live clinical or financial operations.** All sample data must remain synthetic until the required clinical, security, privacy and operational release gates are signed off.
