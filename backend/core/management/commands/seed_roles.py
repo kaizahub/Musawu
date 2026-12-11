@@ -1,0 +1,54 @@
+from django.core.management.base import BaseCommand
+from core.models import Role, Permission, RolePermission
+
+ROLE_DATA = {
+    "PLATFORM_ADMIN": ("Platform administrator", "Platform-level platform governance."),
+    "FACILITY_ADMIN": ("Facility administrator", "Facility configuration and delegated administration."),
+    "CLINICIAN": ("Clinician", "Authorised clinical workflows."),
+    "NURSE": ("Nurse", "Authorised nursing and patient-care workflows."),
+    "LAB_TECH": ("Laboratory technologist", "Laboratory processing and verification workflows."),
+    "PHARMACIST": ("Pharmacist", "Pharmacy and medicine inventory workflows."),
+    "CASHIER": ("Cashier", "Authorised billing and receipt workflows."),
+    "RECEPTIONIST": ("Receptionist", "Patient registration and appointment workflows."),
+    "AUDITOR": ("Auditor", "Read-only audit and compliance access."),
+    "ACCOUNTANT": ("Accountant", "Accounting and financial reporting workflows."),
+    "STORE_MANAGER": ("Store manager", "Procurement and stock control workflows."),
+}
+PERMISSION_DATA = {
+    "DASHBOARD.READ": "View facility operational dashboard",
+    "PATIENT.READ": "Read patient demographic records",
+    "PATIENT.REGISTER": "Register patients",
+    "PATIENT.UPDATE": "Update patient demographics",
+    "APPOINTMENT.READ": "Read appointments",
+    "APPOINTMENT.CREATE": "Create appointments",
+    "FINANCE.READ": "Read finance reports",
+    "AUDIT.READ": "Read audit evidence",
+}
+
+GRANTS = {
+    "PLATFORM_ADMIN": set(PERMISSION_DATA),
+    "FACILITY_ADMIN": set(PERMISSION_DATA),
+    "CLINICIAN": {"DASHBOARD.READ","PATIENT.READ","PATIENT.REGISTER","PATIENT.UPDATE","APPOINTMENT.READ","APPOINTMENT.CREATE"},
+    "NURSE": {"DASHBOARD.READ","PATIENT.READ","PATIENT.REGISTER","APPOINTMENT.READ"},
+    "LAB_TECH": {"DASHBOARD.READ","PATIENT.READ"},
+    "PHARMACIST": {"DASHBOARD.READ","PATIENT.READ"},
+    "CASHIER": {"DASHBOARD.READ","PATIENT.READ","FINANCE.READ"},
+    "RECEPTIONIST": {"DASHBOARD.READ","PATIENT.READ","PATIENT.REGISTER","PATIENT.UPDATE","APPOINTMENT.READ","APPOINTMENT.CREATE"},
+    "AUDITOR": {"DASHBOARD.READ","PATIENT.READ","FINANCE.READ","AUDIT.READ"},
+    "ACCOUNTANT": {"DASHBOARD.READ","FINANCE.READ","AUDIT.READ"},
+    "STORE_MANAGER": {"DASHBOARD.READ"},
+}
+
+class Command(BaseCommand):
+    help = "Create Musawu's standard roles, permissions and initial grants."
+    def handle(self, *args, **options):
+        roles = {}
+        for code, (name, description) in ROLE_DATA.items():
+            roles[code], _ = Role.objects.update_or_create(code=code, defaults={"name": name, "description": description})
+        permissions = {}
+        for code, description in PERMISSION_DATA.items():
+            permissions[code], _ = Permission.objects.update_or_create(code=code, defaults={"description": description})
+        for role_code, permission_codes in GRANTS.items():
+            for permission_code in permission_codes:
+                RolePermission.objects.get_or_create(role=roles[role_code], permission=permissions[permission_code])
+        self.stdout.write(self.style.SUCCESS(f"Seeded {len(roles)} roles and {len(permissions)} permissions."))
