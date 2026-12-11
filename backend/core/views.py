@@ -516,6 +516,8 @@ class StockIssueView(FacilityScopedView, APIView):
                 raise ValidationError("Select an active batch and location belonging to this facility.")
             if not batch.item.active:
                 raise ValidationError("Inactive inventory items cannot be issued.")
+            if batch.expiry_date and batch.expiry_date < timezone.localdate():
+                raise ValidationError("Expired stock cannot be issued. Quarantine or write it off under an authorised process.")
             totals = StockMovement.objects.filter(batch=batch, location=location).aggregate(
                 incoming=Sum("quantity", filter=Q(direction=StockMovement.Direction.IN)),
                 outgoing=Sum("quantity", filter=Q(direction=StockMovement.Direction.OUT)))
@@ -588,7 +590,7 @@ class StockBalanceView(FacilityScopedView, APIView):
                 rows.append({"item_id": str(batch.item_id), "item": batch.item.name, "sku": batch.item.sku,
                     "batch_id": str(batch.id), "batch_number": batch.batch_number, "expiry_date": batch.expiry_date,
                     "location_id": str(location.id), "location": location.name, "quantity": str(quantity),
-                    "unit": batch.item.base_unit, "unit_cost": str(batch.unit_cost), "stock_value": str(quantity*batch.unit_cost)})
+                    "unit": batch.item.base_unit, "unit_cost": str(batch.unit_cost), "stock_value": str(quantity*batch.unit_cost), "expired": bool(batch.expiry_date and batch.expiry_date < timezone.localdate())})
                 item_totals[batch.item_id] = item_totals.get(batch.item_id, Decimal("0")) + quantity
         for row in rows:
             row["reorder_alert"] = item_totals[row["item_id"]] <= next(b.item.reorder_level for b in batches if str(b.item_id) == row["item_id"])
