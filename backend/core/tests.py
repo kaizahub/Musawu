@@ -912,3 +912,35 @@ class PayrollWorkflowTests(TestCase):
     def test_payroll_rejects_partial_month_period(self):
         response = self.client.post("/api/v1/hr/payroll/runs/", {"period_start":"2026-01-02","period_end":"2026-01-31"}, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
+
+
+class JournalReversalTests(TestCase):
+    def setUp(self):
+        from datetime import date
+        self.user = User.objects.create_user(username="reversal-user", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="REVERSAL_TEST", name="Reversal test role")
+        permission = Permission.objects.create(code="FINANCE.JOURNAL.REVERSE", description="Reverse posted journals")
+        RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="reversal-test", name="Reversal Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.period = AccountingPeriod.objects.create(facility=self.facility, name="FY2026", start_date=date(2026,1,1), end_date=date(2026,12,31))
+        self.cash = ChartOfAccount.objects.create(facility=self.facility, code="1000", name="Cash", account_type="ASSET")
+        self.revenue = ChartOfAccount.objects.create(facility=self.facility, code="4000", name="Revenue", account_type="REVENUE")
+        self.entry = JournalEntry.objects.create(facility=self.facility, period=self.period, entry_number="JRN-001", entry_date=date(2026,1,15), description="Synthetic test journal", status="POSTED", created_by=self.user, posted_by=self.user, posted_at=timezone.now())
+        JournalLine.objects.create(entry=self.entry, account=self.cash, debit_amount=Decimal("250000.00"), credit_amount=Decimal("0.00"))
+        JournalLine.objects.create(entry=self.entry, account=self.revenue, debit_amount=Decimal("0.00"), credit_amount=Decimal("250000.00"))
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID":str(self.facility.id)}
+
+    def test_posted_journal_reverses_once_with_swapped_lines(self):
+        response = self.client.post(f"/api/v1/finance/journals/{self.entry.id}/reverse/", {"reversal_date":"2026-02-01","reason":"Synthetic correction"}, format="json", **self.headers)
+        self.assertEqual(response.status_code,201,response.content[:1000])
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.status,JournalEntry.Status.REVERSED)
+        reversal = JournalEntry.objects.get(reversal_of=self.entry)
+        lines = list(reversal.lines.order_by("account__code"))
+        self.assertEqual(sum((x.debit_amount for x in lines),Decimal("0.00")),Decimal("250000.00"))
+        self.assertEqual(sum((x.credit_amount for x in lines),Decimal("0.00")),Decimal("250000.00"))
+        again = self.client.post(f"/api/v1/finance/journals/{self.entry.id}/reverse/", {"reversal_date":"2026-02-01"}, format="json", **self.headers)
+        self.assertEqual(again.status_code,400)
