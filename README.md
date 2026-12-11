@@ -1,10 +1,10 @@
 # Musawu Hospital Management System
 
-Musawu is being developed as a modular, secure hospital information platform. This first repository milestone establishes a responsive browser-based demonstration interface and a PostgreSQL-oriented data model.
+Musawu is being developed as a modular hospital information platform for clinics, health centres and hospitals of different sizes. The repository contains a browser demonstration, a PostgreSQL data model and an initial server-side API foundation; it is not yet a production clinical system.
 
 ## Current milestone
 
-The repository now also contains an enterprise finance and audit database migration. It introduces double-entry accounting foundations, controlled journal posting/reversal, supplier and purchasing structures, bank reconciliation structures, audit/export job tracking, and core finance/stock reporting views. See [Finance, audit and management intelligence](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md).
+The repository now includes an initial Django REST Framework API foundation with JWT authentication, facility membership checks, patient and appointment endpoints, role/permission seeding and audit events. It also contains an enterprise finance and audit database migration. It introduces double-entry accounting foundations, controlled journal posting/reversal, supplier and purchasing structures, bank reconciliation structures, audit/export job tracking, and core finance/stock reporting views. See [Finance, audit and management intelligence](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md).
 
 - Responsive hospital operations dashboard.
 - Synthetic patient directory and registration.
@@ -29,11 +29,11 @@ The demo stores its records in the browser's `localStorage`. Use the reset optio
 
 ## Safety and privacy
 
-**This is a demonstration prototype, not a production hospital information system.**
+**This is an early development system, not a production hospital information system.**
 
 - All seeded records are fictional.
 - Do not enter real patient, staff, clinical or financial information.
-- There is no production authentication, server-side authorisation, database connection, encryption, backup service, or audit-grade event pipeline.
+- The new API foundation provides JWT authentication and facility membership checks, but production-grade MFA, full permission administration, encryption/key management, backup/restore, hardened audit immutability and independent security review are still outstanding.
 - Clinical notes are documentation examples only. Musawu does not diagnose, triage, prescribe, interpret laboratory results, or replace qualified healthcare professionals.
 - The payment screen is a local demonstration and does not process money.
 
@@ -61,4 +61,4 @@ Musawu/
 
 ## Next engineering milestones
 
-See [Production roadmap](docs/PRODUCTION_ROADMAP.md), [finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md), [base database schema](database/schema.sql), and [enterprise finance migration](database/migrations/20261211_001_enterprise_finance_analytics.sql).
+See [API setup guide](backend/README.md), [Production roadmap](docs/PRODUCTION_ROADMAP.md), [finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md), [base database schema](database/schema.sql), and [enterprise finance migration](database/migrations/20261211_001_enterprise_finance_analytics.sql).
