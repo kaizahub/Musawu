@@ -112,3 +112,15 @@ Insurance records are facility-scoped and require the corresponding `INSURANCE.*
 - `GET/POST /api/v1/insurance/settlements/` — record payer remittances; supports `?claim=<uuid>`.
 
 Claim submission checks policy validity. Decisions enforce consistent approved amounts. Settlement records are transactional and cannot exceed the approved outstanding claim amount. Claim and settlement actions create audit events. This is an internal workflow foundation only: it does not connect to insurer clearinghouses, validate eligibility with an external payer, submit electronic claims, or automatically post insurer receivables/cash to the general ledger. Reconciliation and facility-approved account mappings remain required.
+
+
+## Procurement API
+
+- `GET/POST /api/v1/procurement/suppliers/` — facility supplier directory.
+- `GET/POST /api/v1/procurement/purchase-orders/` — create and list draft purchase orders with item lines.
+- `POST /api/v1/procurement/purchase-orders/{id}/approve/` — approve a draft order (separate permission).
+- `GET/POST /api/v1/procurement/goods-receipts/` — receive all or part of an approved order; filter with `?purchase_order=<uuid>`.
+
+Goods receipt creation locks the purchase order and order lines, checks facility ownership and remaining ordered quantities, creates or validates batch records, and writes stock-in ledger movements at the selected stock location. Partial receipts are supported and order status advances to PARTIALLY_RECEIVED or RECEIVED. Expired stock cannot be received as available inventory. The `PROCUREMENT_OFFICER` role can create orders and receive goods; purchase-order approval is not granted to that role by default, allowing approval to be delegated separately.
+
+This is a procurement and inventory subledger foundation. Supplier invoices, accounts payable, three-way matching, returns, budget controls, contract pricing and automatic general-ledger posting remain outstanding.
