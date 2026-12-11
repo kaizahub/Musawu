@@ -877,7 +877,7 @@ class NursingCarePlan(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
-        indexes = [models.Index(fields=["facility", "patient", "status"], name="core_nurse_plan_fac_patient_idx")]
+        indexes = [models.Index(fields=["facility", "patient", "status"], name="core_ncp_fac_pat_st_idx")]
 
 
 class NursingCareTask(models.Model):
@@ -914,7 +914,7 @@ class NursingNote(models.Model):
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="nursing_notes")
     recorded_at = models.DateTimeField(auto_now_add=True)
     class Meta:
-        indexes = [models.Index(fields=["facility", "patient", "-recorded_at"], name="core_nurse_note_fac_patient_idx")]
+        indexes = [models.Index(fields=["facility", "patient", "-recorded_at"], name="core_nn_fac_pat_dt_idx")]
 
 
 class MedicationAdministration(models.Model):
