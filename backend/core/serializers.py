@@ -417,8 +417,6 @@ class PatientPaymentSerializer(serializers.ModelSerializer):
         invoice = attrs["invoice"]
         if request and invoice.facility_id != request.facility.id:
             raise serializers.ValidationError({"invoice": "Invoice belongs to another facility."})
-        if invoice.status not in {Invoice.Status.ISSUED, Invoice.Status.PARTIALLY_PAID}:
-            raise serializers.ValidationError({"invoice": "Payments require an issued, unpaid or partially paid invoice."})
         if attrs["amount"] <= 0:
             raise serializers.ValidationError({"amount": "Payment must be greater than zero."})
         return attrs
