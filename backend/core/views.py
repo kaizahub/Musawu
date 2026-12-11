@@ -1,14 +1,14 @@
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -454,3 +454,143 @@ class BalanceSheetView(FacilityScopedView, APIView):
         AuditEvent.objects.create(facility=request.facility, actor=request.user, action="BALANCE_SHEET_GENERATED", resource_type="FinancialReport", metadata={"as_of": as_of.isoformat()})
         rows = [{**v, "debit": str(v["debit"]), "credit": str(v["credit"])} for v in sorted(balances.values(), key=lambda x:x["account_code"])]
         return Response({"as_of": as_of, "currency": request.facility.currency_code, "total_assets": str(assets), "total_liabilities": str(liabilities), "equity_before_current_earnings": str(equity), "current_earnings": str(current_earnings), "total_equity_and_liabilities": str(total_equity_and_liabilities), "balanced": assets == total_equity_and_liabilities, "rows": rows})
+
+
+class InventoryItemListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InventoryItemSerializer
+    required_permissions_by_method = {"GET": "INVENTORY.ITEM.READ", "POST": "INVENTORY.ITEM.MANAGE"}
+    def get_queryset(self):
+        return InventoryItem.objects.filter(facility=self.request.facility).order_by("name")
+    def perform_create(self, serializer):
+        item = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="INVENTORY_ITEM_CREATED", resource_type="InventoryItem", resource_id=str(item.id))
+
+
+class StockLocationListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = StockLocationSerializer
+    required_permissions_by_method = {"GET": "INVENTORY.LOCATION.READ", "POST": "INVENTORY.LOCATION.MANAGE"}
+    def get_queryset(self):
+        return StockLocation.objects.filter(facility=self.request.facility).order_by("name")
+    def perform_create(self, serializer):
+        location = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="STOCK_LOCATION_CREATED", resource_type="StockLocation", resource_id=str(location.id))
+
+
+class StockReceiptView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INVENTORY.STOCK.RECEIVE"}
+    def post(self, request):
+        from rest_framework.exceptions import ValidationError
+        serializer = StockReceiptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            item = InventoryItem.objects.select_for_update().filter(facility=request.facility, pk=data["item"], active=True).first()
+            location = StockLocation.objects.filter(facility=request.facility, pk=data["location"], active=True).first()
+            if not item or not location:
+                raise ValidationError("Select an active inventory item and stock location belonging to this facility.")
+            batch, created = StockBatch.objects.get_or_create(
+                facility=request.facility, item=item, batch_number=data["batch_number"],
+                defaults={"expiry_date": data.get("expiry_date"), "unit_cost": data["unit_cost"]},
+            )
+            if not created and (batch.expiry_date != data.get("expiry_date") or batch.unit_cost != data["unit_cost"]):
+                raise ValidationError("An existing batch number cannot be reused with different expiry or unit cost details.")
+            movement = StockMovement.objects.create(facility=request.facility, item=item, batch=batch,
+                location=location, direction=StockMovement.Direction.IN, movement_type=StockMovement.MovementType.RECEIPT,
+                quantity=data["quantity"], unit_cost=data["unit_cost"], reason=data.get("reason", ""),
+                reference_type="GOODS_RECEIPT", created_by=request.user)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_RECEIVED", resource_type="StockMovement", resource_id=str(movement.id), metadata={"batch": batch.batch_number, "quantity": str(movement.quantity)})
+        return Response({"movement_id": str(movement.id), "batch_id": str(batch.id), "item": item.name, "quantity_received": str(movement.quantity)}, status=201)
+
+
+class StockIssueView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INVENTORY.STOCK.ISSUE"}
+    def post(self, request):
+        from rest_framework.exceptions import ValidationError
+        serializer = StockIssueSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            batch = StockBatch.objects.select_for_update().filter(facility=request.facility, pk=data["batch"], active=True).select_related("item").first()
+            location = StockLocation.objects.filter(facility=request.facility, pk=data["location"], active=True).first()
+            if not batch or not location:
+                raise ValidationError("Select an active batch and location belonging to this facility.")
+            if not batch.item.active:
+                raise ValidationError("Inactive inventory items cannot be issued.")
+            totals = StockMovement.objects.filter(batch=batch, location=location).aggregate(
+                incoming=Sum("quantity", filter=Q(direction=StockMovement.Direction.IN)),
+                outgoing=Sum("quantity", filter=Q(direction=StockMovement.Direction.OUT)))
+            available = (totals["incoming"] or Decimal("0")) - (totals["outgoing"] or Decimal("0"))
+            if data["quantity"] > available:
+                raise ValidationError({"quantity": f"Insufficient stock. Available quantity: {available}."})
+            movement = StockMovement.objects.create(facility=request.facility, item=batch.item, batch=batch,
+                location=location, direction=StockMovement.Direction.OUT, movement_type=StockMovement.MovementType.ISSUE,
+                quantity=data["quantity"], unit_cost=batch.unit_cost, reference_type=data.get("reference_type", ""),
+                reference_id=data.get("reference_id", ""), reason=data.get("reason", ""), created_by=request.user)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_ISSUED", resource_type="StockMovement", resource_id=str(movement.id), metadata={"batch": batch.batch_number, "quantity": str(movement.quantity)})
+        return Response({"movement_id": str(movement.id), "quantity_issued": str(movement.quantity), "remaining_quantity": str(available-data["quantity"])})
+
+
+class StockTransferView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INVENTORY.STOCK.TRANSFER"}
+    def post(self, request):
+        from rest_framework.exceptions import ValidationError
+        serializer = StockTransferSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            batch = StockBatch.objects.select_for_update().filter(facility=request.facility, pk=data["batch"], active=True).select_related("item").first()
+            source = StockLocation.objects.filter(facility=request.facility, pk=data["from_location"], active=True).first()
+            destination = StockLocation.objects.filter(facility=request.facility, pk=data["to_location"], active=True).first()
+            if not batch or not source or not destination:
+                raise ValidationError("Batch and both locations must belong to this facility and be active.")
+            totals = StockMovement.objects.filter(batch=batch, location=source).aggregate(
+                incoming=Sum("quantity", filter=Q(direction=StockMovement.Direction.IN)),
+                outgoing=Sum("quantity", filter=Q(direction=StockMovement.Direction.OUT)))
+            available = (totals["incoming"] or Decimal("0")) - (totals["outgoing"] or Decimal("0"))
+            if data["quantity"] > available:
+                raise ValidationError({"quantity": f"Insufficient stock at source. Available quantity: {available}."})
+            common = {"facility": request.facility, "item": batch.item, "batch": batch,
+                "quantity": data["quantity"], "unit_cost": batch.unit_cost, "reference_type": "STOCK_TRANSFER",
+                "reference_id": "", "reason": data.get("reason", ""), "created_by": request.user}
+            outgoing = StockMovement.objects.create(location=source, direction=StockMovement.Direction.OUT,
+                movement_type=StockMovement.MovementType.TRANSFER_OUT, **common)
+            incoming = StockMovement.objects.create(location=destination, direction=StockMovement.Direction.IN,
+                movement_type=StockMovement.MovementType.TRANSFER_IN, **common)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_TRANSFERRED", resource_type="StockMovement", resource_id=str(outgoing.id), metadata={"incoming_movement": str(incoming.id), "quantity": str(data["quantity"])})
+        return Response({"outgoing_movement_id": str(outgoing.id), "incoming_movement_id": str(incoming.id), "quantity_transferred": str(data["quantity"])})
+
+
+class StockBalanceView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"GET": "INVENTORY.STOCK.READ"}
+    def get(self, request):
+        batches = StockBatch.objects.filter(facility=request.facility, active=True).select_related("item").order_by("item__name", "expiry_date")
+        location_id = request.query_params.get("location")
+        if location_id:
+            batches = batches.filter(movements__location_id=location_id).distinct()
+        movements = StockMovement.objects.filter(facility=request.facility)
+        if location_id:
+            movements = movements.filter(location_id=location_id)
+        grouped = movements.values("batch_id", "location_id", "direction").annotate(total=Sum("quantity"))
+        quantities = {}
+        for row in grouped:
+            key = (str(row["batch_id"]), str(row["location_id"]))
+            quantities.setdefault(key, Decimal("0"))
+            quantities[key] += row["total"] if row["direction"] == StockMovement.Direction.IN else -row["total"]
+        locations = StockLocation.objects.filter(facility=request.facility, active=True)
+        if location_id:
+            locations = locations.filter(pk=location_id)
+        rows, item_totals = [], {}
+        for batch in batches:
+            for location in locations:
+                quantity = quantities.get((str(batch.id), str(location.id)), Decimal("0"))
+                if quantity <= 0:
+                    continue
+                rows.append({"item_id": str(batch.item_id), "item": batch.item.name, "sku": batch.item.sku,
+                    "batch_id": str(batch.id), "batch_number": batch.batch_number, "expiry_date": batch.expiry_date,
+                    "location_id": str(location.id), "location": location.name, "quantity": str(quantity),
+                    "unit": batch.item.base_unit, "unit_cost": str(batch.unit_cost), "stock_value": str(quantity*batch.unit_cost)})
+                item_totals[batch.item_id] = item_totals.get(batch.item_id, Decimal("0")) + quantity
+        for row in rows:
+            row["reorder_alert"] = item_totals[row["item_id"]] <= next(b.item.reorder_level for b in batches if str(b.item_id) == row["item_id"])
+        AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_BALANCE_VIEWED", resource_type="InventoryReport", metadata={"location": location_id or "ALL"})
+        return Response({"currency": request.facility.currency_code, "rows": rows, "items_below_reorder_level": sorted({row["item"] for row in rows if row["reorder_alert"]})})
