@@ -52,6 +52,8 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `POST /api/v1/finance/journals/{uuid}/post/` — validate and post a balanced journal into an open period.
 - `GET /api/v1/finance/reports/trial-balance/?from=YYYY-MM-DD&to=YYYY-MM-DD` — trial balance from posted journals.
 - `GET /api/v1/finance/reports/income-statement/?from=YYYY-MM-DD&to=YYYY-MM-DD` — revenue, expenses and surplus/deficit from posted journals.
+- `GET /api/v1/finance/reports/balance-sheet/?as_of=YYYY-MM-DD` — assets, liabilities, equity and current earnings from posted journals.
+- `POST /api/v1/finance/periods/{uuid}/close/` — close an open period only after all draft journals are resolved.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
