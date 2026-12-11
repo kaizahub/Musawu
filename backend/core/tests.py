@@ -519,3 +519,83 @@ class RevenueCycleTests(TestCase):
         changed = {**payload, "amount": "69000.00"}
         conflict = self.client.post("/api/v1/billing/payments/", changed, format="json", **self.headers)
         self.assertEqual(conflict.status_code, 409)
+
+
+from .models import InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Invoice, InvoiceLine
+
+class InsuranceWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="insurance-officer", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="INSURANCE_TEST", name="Insurance test role")
+        permissions = [
+            "INSURANCE.PROVIDER.READ", "INSURANCE.PROVIDER.MANAGE", "INSURANCE.POLICY.READ",
+            "INSURANCE.POLICY.MANAGE", "INSURANCE.CLAIM.READ", "INSURANCE.CLAIM.CREATE",
+            "INSURANCE.CLAIM.SUBMIT", "INSURANCE.CLAIM.DECIDE",
+            "INSURANCE.SETTLEMENT.READ", "INSURANCE.SETTLEMENT.RECORD",
+        ]
+        for code in permissions:
+            permission = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=permission)
+        self.facility = Facility.objects.create(code="insurer-test", name="Insurance Test Facility", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.patient = Patient.objects.create(facility=self.facility, medical_record_number="INS-001",
+            given_name="Synthetic", family_name="Insured")
+        self.provider = InsuranceProvider.objects.create(facility=self.facility, name="Synthetic Health Cover",
+            provider_code="SYN-COVER")
+        self.policy = InsurancePolicy.objects.create(facility=self.facility, provider=self.provider,
+            policy_number="POL-SYN-001", member_number="MEM-SYN-001", patient=self.patient,
+            valid_from=timezone.localdate() - timedelta(days=30), valid_to=timezone.localdate() + timedelta(days=30),
+            coverage_limit="1000.00")
+        self.invoice = Invoice.objects.create(facility=self.facility, patient=self.patient,
+            invoice_number="INV-INS-SYN-001", status="ISSUED", created_by=self.user)
+        InvoiceLine.objects.create(invoice=self.invoice, description="Synthetic covered service",
+            quantity="1", unit_price="1000.00", line_total="1000.00")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_claim_submission_decision_and_partial_settlement_lifecycle(self):
+        created = self.client.post("/api/v1/insurance/claims/", {
+            "claim_number": "CLM-SYN-001", "policy": str(self.policy.id),
+            "invoice": str(self.invoice.id), "claimed_amount": "900.00"
+        }, format="json", **self.headers)
+        self.assertEqual(created.status_code, 201, created.data)
+        claim_id = created.data["id"]
+        submitted = self.client.post(f"/api/v1/insurance/claims/{claim_id}/submit/", {}, format="json", **self.headers)
+        self.assertEqual(submitted.status_code, 200, submitted.data)
+        decision = self.client.post(f"/api/v1/insurance/claims/{claim_id}/decision/", {
+            "decision": "PARTIALLY_APPROVED", "approved_amount": "800.00",
+            "insurer_reference": "SYN-REMIT-001", "decision_notes": "Synthetic partial approval"
+        }, format="json", **self.headers)
+        self.assertEqual(decision.status_code, 200, decision.data)
+        first = self.client.post("/api/v1/insurance/settlements/", {
+            "claim": claim_id, "settlement_number": "SET-SYN-001", "amount": "300.00",
+            "method": "BANK_TRANSFER", "reference": "SYN-BANK-001"
+        }, format="json", **self.headers)
+        self.assertEqual(first.status_code, 201, first.data)
+        over = self.client.post("/api/v1/insurance/settlements/", {
+            "claim": claim_id, "settlement_number": "SET-SYN-OVER", "amount": "501.00",
+            "method": "BANK_TRANSFER"
+        }, format="json", **self.headers)
+        self.assertEqual(over.status_code, 400)
+        second = self.client.post("/api/v1/insurance/settlements/", {
+            "claim": claim_id, "settlement_number": "SET-SYN-002", "amount": "500.00",
+            "method": "MOBILE_MONEY"
+        }, format="json", **self.headers)
+        self.assertEqual(second.status_code, 201, second.data)
+        claim = InsuranceClaim.objects.get(pk=claim_id)
+        self.assertEqual(claim.status, InsuranceClaim.Status.SETTLED)
+        self.assertEqual(sum(x.amount for x in claim.settlements.all()), Decimal("800.00"))
+
+    def test_claim_cannot_be_created_for_another_facility_invoice_or_patient(self):
+        other_patient = Patient.objects.create(facility=self.facility, medical_record_number="INS-002",
+            given_name="Different", family_name="Patient")
+        other_invoice = Invoice.objects.create(facility=self.facility, patient=other_patient,
+            invoice_number="INV-INS-SYN-002", status="ISSUED", created_by=self.user)
+        InvoiceLine.objects.create(invoice=other_invoice, description="Synthetic service",
+            quantity="1", unit_price="100.00", line_total="100.00")
+        response = self.client.post("/api/v1/insurance/claims/", {
+            "claim_number": "CLM-SYN-002", "policy": str(self.policy.id),
+            "invoice": str(other_invoice.id), "claimed_amount": "100.00"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
