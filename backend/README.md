@@ -85,3 +85,16 @@ The API now includes facility-scoped ward, bed and admission operations:
 Every request still requires an authenticated user, an active facility membership and the `X-Facility-ID` header. Inpatient actions have dedicated `INPATIENT.*` permissions. Admission, transfer and discharge operations are transactional, lock the relevant rows, maintain bed status and create audit events. Database constraints prevent a patient having more than one active admission and a bed having more than one active admission.
 
 The current implementation is a backend workflow foundation. It does not yet provide nursing care plans, medication administration records (eMAR), observation escalation, theatre scheduling, ICU charting, discharge billing integration or a full bed-management user interface. These must be built and clinically validated before operational use.
+
+
+## Revenue cycle: invoices, receipts and refunds
+
+- `GET/POST /api/v1/billing/invoices/` — list facility invoices or create a draft with one or more charge lines.
+- `POST /api/v1/billing/invoices/{id}/issue/` — issue a draft invoice.
+- `POST /api/v1/billing/invoices/{id}/void/` — void an unpaid invoice with a recorded reason.
+- `GET/POST /api/v1/billing/payments/` — list receipts or record a payment against an issued/part-paid invoice. Supply a unique `idempotency_key` to protect against duplicate submissions.
+- `GET/POST /api/v1/billing/refunds/` — list or create refunds against a payment; a reason is mandatory and cumulative refunds cannot exceed the original payment.
+
+Invoice line totals are calculated server-side from quantity × unit price. Payment amounts cannot exceed the net outstanding invoice balance. Refunds reduce the net amount paid and update the invoice balance/status. All workflows are facility-scoped, permission-controlled and audited.
+
+**Accounting boundary:** these endpoints currently maintain the operational billing subledger. They do not yet automatically post invoices, receipts or refunds to the general ledger. That requires facility-approved revenue, receivable, cash/bank, tax and refund account mappings plus controlled journal posting and reconciliation. Do not treat the billing subledger alone as a completed statutory accounting integration.
