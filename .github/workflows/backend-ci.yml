@@ -25,17 +25,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Generate pending migration for review
+      - name: Check committed migrations
         working-directory: backend
-        run: python manage.py makemigrations core
+        run: python manage.py makemigrations --check --dry-run
         env:
           DJANGO_DEBUG: "true"
-      - name: Preserve migration for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: musawu-pharmacy-migration
-          path: backend/core/migrations/*.py
-          if-no-files-found: error
       - name: Apply migrations
         working-directory: backend
         run: python manage.py migrate
