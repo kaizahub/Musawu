@@ -702,3 +702,104 @@ class DispenseMedicationView(FacilityScopedView, APIView):
             "medicine": line.item.name, "quantity_dispensed": str(dispense.quantity),
             "remaining_prescription_quantity": str(line.quantity_prescribed-line.quantity_dispensed),
             "order_status": order.status}, status=201)
+
+
+from .models import Ward, Bed, Admission, BedTransfer
+from .serializers import WardSerializer, BedSerializer, AdmissionSerializer
+
+class WardListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = WardSerializer
+    required_permissions_by_method = {"GET": "INPATIENT.WARD.READ", "POST": "INPATIENT.WARD.MANAGE"}
+    def get_queryset(self):
+        return Ward.objects.filter(facility=self.request.facility).order_by("name")
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="WARD_CREATED", resource_type="Ward", resource_id=str(obj.id))
+
+
+class BedListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = BedSerializer
+    required_permissions_by_method = {"GET": "INPATIENT.BED.READ", "POST": "INPATIENT.BED.MANAGE"}
+    def get_queryset(self):
+        qs = Bed.objects.filter(facility=self.request.facility).select_related("ward").order_by("ward__name", "bed_number")
+        ward_id = self.request.query_params.get("ward")
+        status = self.request.query_params.get("status")
+        if ward_id: qs = qs.filter(ward_id=ward_id)
+        if status: qs = qs.filter(status=status)
+        return qs
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="BED_CREATED", resource_type="Bed", resource_id=str(obj.id))
+
+
+class AdmissionListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = AdmissionSerializer
+    required_permissions_by_method = {"GET": "INPATIENT.ADMISSION.READ", "POST": "INPATIENT.ADMISSION.CREATE"}
+    def get_queryset(self):
+        qs = Admission.objects.filter(facility=self.request.facility).select_related("patient", "bed", "bed__ward").order_by("-admitted_at")
+        status, patient = self.request.query_params.get("status"), self.request.query_params.get("patient")
+        if status: qs = qs.filter(status=status)
+        if patient: qs = qs.filter(patient_id=patient)
+        return qs
+    def create(self, request, *args, **kwargs):
+        from rest_framework.exceptions import ValidationError
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            bed = Bed.objects.select_for_update().filter(facility=request.facility, pk=data["bed"].id, active=True).first()
+            patient = Patient.objects.select_for_update().filter(facility=request.facility, pk=data["patient"].id).first()
+            if not bed or not patient: raise ValidationError("Patient and bed must belong to this facility.")
+            if bed.status != Bed.Status.AVAILABLE or Admission.objects.filter(bed=bed, status=Admission.Status.ADMITTED).exists():
+                raise ValidationError({"bed": "Bed is no longer available."})
+            if Admission.objects.filter(patient=patient, status=Admission.Status.ADMITTED).exists():
+                raise ValidationError({"patient": "Patient already has an active admission."})
+            admission = serializer.save(facility=request.facility, created_by=request.user)
+            bed.status = Bed.Status.OCCUPIED
+            bed.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_ADMITTED", resource_type="Admission", resource_id=str(admission.id), metadata={"bed": str(bed.id)})
+        return Response(self.get_serializer(admission).data, status=201)
+
+
+class DischargeAdmissionView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INPATIENT.ADMISSION.DISCHARGE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        summary = str(request.data.get("discharge_summary", "")).strip()
+        if not summary: raise ValidationError({"discharge_summary": "A discharge summary is required."})
+        with transaction.atomic():
+            admission = Admission.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not admission: raise NotFound()
+            if admission.status != Admission.Status.ADMITTED: raise ValidationError("Only an active admission can be discharged.")
+            bed = Bed.objects.select_for_update().get(pk=admission.bed_id, facility=request.facility)
+            admission.status, admission.discharged_at, admission.discharge_summary = Admission.Status.DISCHARGED, timezone.now(), summary
+            admission.save(update_fields=["status", "discharged_at", "discharge_summary"])
+            bed.status = Bed.Status.AVAILABLE
+            bed.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_DISCHARGED", resource_type="Admission", resource_id=str(admission.id))
+        return Response(AdmissionSerializer(admission).data)
+
+
+class TransferAdmissionView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INPATIENT.ADMISSION.TRANSFER"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        destination_id, reason = request.data.get("to_bed"), str(request.data.get("reason", "")).strip()
+        if not destination_id or not reason: raise ValidationError({"to_bed": "Destination bed and transfer reason are required."})
+        with transaction.atomic():
+            admission = Admission.objects.select_for_update().filter(facility=request.facility, pk=pk, status=Admission.Status.ADMITTED).first()
+            if not admission: raise NotFound()
+            beds = list(Bed.objects.select_for_update().filter(facility=request.facility, pk__in=[admission.bed_id, destination_id]).order_by("id"))
+            by_id = {str(b.id): b for b in beds}
+            source, destination = by_id.get(str(admission.bed_id)), by_id.get(str(destination_id))
+            if not source or not destination or source.id == destination.id: raise ValidationError("Select a different destination bed within this facility.")
+            if not destination.active or destination.status != Bed.Status.AVAILABLE or Admission.objects.filter(bed=destination, status=Admission.Status.ADMITTED).exists():
+                raise ValidationError({"to_bed": "Destination bed is not available."})
+            transfer = BedTransfer.objects.create(facility=request.facility, admission=admission, from_bed=source, to_bed=destination, reason=reason, transferred_by=request.user)
+            source.status, destination.status = Bed.Status.AVAILABLE, Bed.Status.OCCUPIED
+            source.save(update_fields=["status"])
+            destination.save(update_fields=["status"])
+            admission.bed = destination
+            admission.save(update_fields=["bed"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INPATIENT_BED_TRANSFERRED", resource_type="BedTransfer", resource_id=str(transfer.id))
+        return Response({"transfer_id": str(transfer.id), "admission": AdmissionSerializer(admission).data})
