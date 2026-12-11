@@ -303,3 +303,15 @@ class InventoryControlTests(TestCase):
         }, format="json", **self.headers)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(StockMovement.objects.filter(batch_id=received.data["batch_id"], direction="OUT").count(), 0)
+
+
+    def test_expired_batch_cannot_be_issued(self):
+        received = self.client.post("/api/v1/inventory/receipts/", {
+            "item": str(self.item.id), "location": str(self.store.id), "batch_number": "EXPIRED-001",
+            "expiry_date": "2020-01-01", "unit_cost": "20.00", "quantity": "10"
+        }, format="json", **self.headers)
+        self.assertEqual(received.status_code, 201)
+        response = self.client.post("/api/v1/inventory/issues/", {
+            "batch": received.data["batch_id"], "location": str(self.store.id), "quantity": "1"
+        }, format="json", **self.headers)
+        self.assertEqual(response.status_code, 400)
