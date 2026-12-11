@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView
+from .views import MyFacilitiesView, PatientListCreateView, PatientDetailView, AppointmentListCreateView, DashboardView, EncounterListCreateView, EncounterDetailView, SignEncounterView, PatientAllergyListCreateView, ClinicalObservationListCreateView, LabTestDefinitionListCreateView, LabOrderListCreateView, LabSpecimenListCreateView, ReceiveLabSpecimenView, LabResultListCreateView, VerifyLabResultView, ChartOfAccountListCreateView, AccountingPeriodListCreateView, JournalEntryListCreateView, PostJournalEntryView, TrialBalanceView, IncomeStatementView, CloseAccountingPeriodView, BalanceSheetView, InventoryItemListCreateView, StockLocationListCreateView, StockReceiptView, StockIssueView, StockTransferView, StockBalanceView
 
 urlpatterns = [
     path("facilities/", MyFacilitiesView.as_view(), name="my-facilities"),
@@ -26,4 +26,10 @@ urlpatterns = [
     path("finance/reports/trial-balance/", TrialBalanceView.as_view(), name="trial-balance"),
     path("finance/reports/income-statement/", IncomeStatementView.as_view(), name="income-statement"),
     path("finance/reports/balance-sheet/", BalanceSheetView.as_view(), name="balance-sheet"),
+    path("inventory/items/", InventoryItemListCreateView.as_view(), name="inventory-items"),
+    path("inventory/locations/", StockLocationListCreateView.as_view(), name="stock-locations"),
+    path("inventory/receipts/", StockReceiptView.as_view(), name="stock-receipts"),
+    path("inventory/issues/", StockIssueView.as_view(), name="stock-issues"),
+    path("inventory/transfers/", StockTransferView.as_view(), name="stock-transfers"),
+    path("inventory/stock/", StockBalanceView.as_view(), name="stock-balances"),
 ]
