@@ -624,7 +624,7 @@ class Invoice(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["facility", "invoice_number"], name="uq_invoice_facility_number")]
-        indexes = [models.Index(fields=["facility", "status", "-created_at"], name="core_invoice_fac_status_idx"), models.Index(fields=["patient", "-created_at"], name="core_invoice_patient_created_idx")]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"], name="core_invoic_facilit_b8adcf_idx"), models.Index(fields=["patient", "-created_at"], name="core_invoic_patient_8c4bb1_idx")]
         indexes = [models.Index(fields=["facility", "status", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
 
 
