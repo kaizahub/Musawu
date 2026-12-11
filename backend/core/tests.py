@@ -774,3 +774,63 @@ class AutomaticAccountingTests(TestCase):
         self.assertEqual(result["status"], "PENDING_CONFIGURATION")
         self.assertFalse(JournalEntry.objects.filter(source_id=str(invoice.pk)).exists())
         self.assertTrue(AuditEvent.objects.filter(facility=self.facility, action="ACCOUNTING_POSTING_PENDING", resource_id=str(invoice.pk)).exists())
+
+
+from .models import EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest
+
+class HumanResourcesWorkflowTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="hr-workflow-user", password="Strong-Test-Password-42")
+        self.role = Role.objects.create(code="HR_WORKFLOW_TEST", name="HR workflow test")
+        codes = ["HR.STAFF.READ","HR.STAFF.MANAGE","HR.CONTRACT.READ","HR.CONTRACT.MANAGE","HR.CONTRACT.APPROVE","HR.SHIFT.READ","HR.SHIFT.MANAGE","HR.ATTENDANCE.READ","HR.ATTENDANCE.RECORD","HR.LEAVE.READ","HR.LEAVE.REQUEST","HR.LEAVE.APPROVE"]
+        for code in codes:
+            perm = Permission.objects.create(code=code, description=code)
+            RolePermission.objects.create(role=self.role, permission=perm)
+        self.facility = Facility.objects.create(code="hr-workflow-test", name="HR Workflow Test", facility_type="CLINIC")
+        Membership.objects.create(facility=self.facility, user=self.user, role=self.role)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.headers = {"HTTP_X_FACILITY_ID": str(self.facility.id)}
+
+    def test_employee_contract_approval_and_shift_attendance(self):
+        employee = self.client.post("/api/v1/hr/staff/", {
+            "employee_number": "EMP-SYN-001", "given_name": "Synthetic", "family_name": "Nurse",
+            "designation": "Nurse", "hire_date": timezone.localdate().isoformat()
+        }, format="json", **self.headers)
+        self.assertEqual(employee.status_code, 201, employee.data)
+        contract = self.client.post("/api/v1/hr/contracts/", {
+            "employee": employee.data["id"], "contract_number": "CON-SYN-001",
+            "start_date": timezone.localdate().isoformat(), "pay_frequency": "MONTHLY", "base_pay": "850000.00", "currency_code": "UGX"
+        }, format="json", **self.headers)
+        self.assertEqual(contract.status_code, 201, contract.data)
+        approved = self.client.post(f"/api/v1/hr/contracts/{contract.data['id']}/approve/", {}, format="json", **self.headers)
+        self.assertEqual(approved.status_code, 200, approved.data)
+        shift = self.client.post("/api/v1/hr/shifts/", {
+            "code": "DAY", "name": "Day shift", "start_time": "08:00:00", "end_time": "17:00:00", "grace_minutes": 10
+        }, format="json", **self.headers)
+        self.assertEqual(shift.status_code, 201, shift.data)
+        assignment = self.client.post("/api/v1/hr/shift-assignments/", {
+            "employee": employee.data["id"], "shift": shift.data["id"], "shift_date": timezone.localdate().isoformat()
+        }, format="json", **self.headers)
+        self.assertEqual(assignment.status_code, 201, assignment.data)
+        attendance = self.client.post("/api/v1/hr/attendance/", {
+            "employee": employee.data["id"], "assignment": assignment.data["id"], "attendance_date": timezone.localdate().isoformat(),
+            "check_in": timezone.now().isoformat(), "status": "PRESENT"
+        }, format="json", **self.headers)
+        self.assertEqual(attendance.status_code, 201, attendance.data)
+
+    def test_leave_request_requires_decision_and_cannot_be_decided_twice(self):
+        employee = EmployeeProfile.objects.create(facility=self.facility, employee_number="EMP-SYN-002", given_name="Synthetic", family_name="Staff", designation="Technician", hire_date=timezone.localdate(), created_by=self.user)
+        leave = self.client.post("/api/v1/hr/leave-requests/", {
+            "employee": str(employee.id), "leave_type": "ANNUAL", "start_date": timezone.localdate().isoformat(),
+            "end_date": (timezone.localdate() + timedelta(days=3)).isoformat(), "reason": "Synthetic annual leave request"
+        }, format="json", **self.headers)
+        self.assertEqual(leave.status_code, 201, leave.data)
+        decision = self.client.post(f"/api/v1/hr/leave-requests/{leave.data['id']}/decision/", {
+            "decision": "APPROVED", "review_notes": "Synthetic approval"
+        }, format="json", **self.headers)
+        self.assertEqual(decision.status_code, 200, decision.data)
+        repeated = self.client.post(f"/api/v1/hr/leave-requests/{leave.data['id']}/decision/", {
+            "decision": "REJECTED"
+        }, format="json", **self.headers)
+        self.assertEqual(repeated.status_code, 400)
