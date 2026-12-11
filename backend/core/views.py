@@ -8,9 +8,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer, EmployeeProfileSerializer, EmploymentContractSerializer, WorkShiftSerializer, ShiftAssignmentSerializer, AttendanceRecordSerializer, LeaveRequestSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1195,6 +1195,102 @@ class GoodsReceiptListCreateView(FacilityScopedView, generics.ListCreateAPIView)
                 action="GOODS_RECEIVED", resource_type="GoodsReceipt", resource_id=str(receipt.id),
                 metadata={"purchase_order": order.order_number, "line_count": len(touched)})
         return Response(GoodsReceiptSerializer(receipt).data, status=201)
+
+
+
+class EmployeeProfileListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = EmployeeProfileSerializer
+    required_permissions_by_method = {"GET": "HR.STAFF.READ", "POST": "HR.STAFF.MANAGE"}
+    def get_queryset(self):
+        qs = EmployeeProfile.objects.filter(facility=self.request.facility).select_related("department", "user").order_by("employee_number")
+        status = self.request.query_params.get("status")
+        if status: qs = qs.filter(employment_status=status)
+        return qs
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_EMPLOYEE_CREATED", resource_type="EmployeeProfile", resource_id=str(obj.id))
+
+class EmploymentContractListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = EmploymentContractSerializer
+    required_permissions_by_method = {"GET": "HR.CONTRACT.READ", "POST": "HR.CONTRACT.MANAGE"}
+    def get_queryset(self):
+        return EmploymentContract.objects.filter(facility=self.request.facility).select_related("employee").order_by("-created_at")
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_CONTRACT_DRAFT_CREATED", resource_type="EmploymentContract", resource_id=str(obj.id))
+
+class ApproveEmploymentContractView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "HR.CONTRACT.APPROVE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            obj = EmploymentContract.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not obj: raise NotFound()
+            if obj.status != EmploymentContract.Status.DRAFT: raise ValidationError("Only draft contracts can be approved.")
+            if obj.employee.employment_status != EmployeeProfile.Status.ACTIVE: raise ValidationError("Only active employees can receive an active contract.")
+            obj.status, obj.approved_by, obj.approved_at = EmploymentContract.Status.ACTIVE, request.user, timezone.now()
+            obj.save(update_fields=["status", "approved_by", "approved_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="HR_CONTRACT_APPROVED", resource_type="EmploymentContract", resource_id=str(obj.id))
+        return Response(EmploymentContractSerializer(obj).data)
+
+class WorkShiftListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = WorkShiftSerializer
+    required_permissions_by_method = {"GET": "HR.SHIFT.READ", "POST": "HR.SHIFT.MANAGE"}
+    def get_queryset(self): return WorkShift.objects.filter(facility=self.request.facility).order_by("start_time")
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_SHIFT_CREATED", resource_type="WorkShift", resource_id=str(obj.id))
+
+class ShiftAssignmentListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = ShiftAssignmentSerializer
+    required_permissions_by_method = {"GET": "HR.SHIFT.READ", "POST": "HR.SHIFT.MANAGE"}
+    def get_queryset(self):
+        qs = ShiftAssignment.objects.filter(facility=self.request.facility).select_related("employee", "shift").order_by("-shift_date")
+        day = self.request.query_params.get("date")
+        return qs.filter(shift_date=day) if day else qs
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility, assigned_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_SHIFT_ASSIGNED", resource_type="ShiftAssignment", resource_id=str(obj.id))
+
+class AttendanceRecordListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = AttendanceRecordSerializer
+    required_permissions_by_method = {"GET": "HR.ATTENDANCE.READ", "POST": "HR.ATTENDANCE.RECORD"}
+    def get_queryset(self):
+        qs = AttendanceRecord.objects.filter(facility=self.request.facility).select_related("employee", "assignment").order_by("-attendance_date")
+        day = self.request.query_params.get("date")
+        return qs.filter(attendance_date=day) if day else qs
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility, recorded_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_ATTENDANCE_RECORDED", resource_type="AttendanceRecord", resource_id=str(obj.id))
+
+class LeaveRequestListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = LeaveRequestSerializer
+    required_permissions_by_method = {"GET": "HR.LEAVE.READ", "POST": "HR.LEAVE.REQUEST"}
+    def get_queryset(self):
+        qs = LeaveRequest.objects.filter(facility=self.request.facility).select_related("employee", "reviewed_by").order_by("-created_at")
+        status = self.request.query_params.get("status")
+        return qs.filter(status=status) if status else qs
+    def perform_create(self, serializer):
+        obj = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="HR_LEAVE_REQUESTED", resource_type="LeaveRequest", resource_id=str(obj.id))
+
+class DecideLeaveRequestView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "HR.LEAVE.APPROVE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        decision = request.data.get("decision")
+        if decision not in {LeaveRequest.Status.APPROVED, LeaveRequest.Status.REJECTED}: raise ValidationError({"decision": "Choose APPROVED or REJECTED."})
+        with transaction.atomic():
+            obj = LeaveRequest.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not obj: raise NotFound()
+            if obj.status != LeaveRequest.Status.PENDING: raise ValidationError("Only pending leave requests can be decided.")
+            obj.status, obj.reviewed_by, obj.reviewed_at = decision, request.user, timezone.now()
+            obj.review_notes = str(request.data.get("review_notes", "")).strip()
+            obj.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_notes"])
+            if decision == LeaveRequest.Status.APPROVED:
+                EmployeeProfile.objects.filter(pk=obj.employee_id, facility=request.facility).update(employment_status=EmployeeProfile.Status.ON_LEAVE)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="HR_LEAVE_DECIDED", resource_type="LeaveRequest", resource_id=str(obj.id), metadata={"decision": decision})
+        return Response(LeaveRequestSerializer(obj).data)
 
 
 class NursingCarePlanListCreateView(FacilityScopedView, generics.ListCreateAPIView):
