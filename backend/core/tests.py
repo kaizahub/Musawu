@@ -487,8 +487,8 @@ class RevenueCycleTests(TestCase):
         self.assertEqual(refund.status_code, 201, refund.data)
         invoice_detail = self.client.get("/api/v1/billing/invoices/", **self.headers)
         self.assertEqual(invoice_detail.status_code, 200)
-        self.assertEqual(str(invoice_detail.data["results"][0]["paid_total"]), "30000.00")
-        self.assertEqual(str(invoice_detail.data["results"][0]["balance_due"]), "40000.00")
+        self.assertEqual(str(invoice_detail.data[0]["paid_total"]), "30000.00")
+        self.assertEqual(str(invoice_detail.data[0]["balance_due"]), "40000.00")
 
     def test_payment_cannot_exceed_balance_and_refund_cannot_exceed_payment(self):
         invoice = self.create_and_issue_invoice()
