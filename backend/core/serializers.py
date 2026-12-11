@@ -1,3 +1,4 @@
+from decimal import Decimal
 from rest_framework import serializers
 from .models import Facility, Patient, Appointment
 
@@ -371,7 +372,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
     def get_subtotal(self, obj):
         return sum((line.line_total for line in obj.lines.all()), Decimal("0.00"))
     def get_paid_total(self, obj):
-        return sum((p.amount for p in obj.payments.all()), Decimal("0.00"))
+        return sum((p.amount - sum((r.amount for r in p.refunds.all()), Decimal("0.00")) for p in obj.payments.all()), Decimal("0.00"))
     def get_refunded_total(self, obj):
         return sum((r.amount for p in obj.payments.all() for r in p.refunds.all()), Decimal("0.00"))
     def get_balance_due(self, obj):
