@@ -17,15 +17,19 @@ The repository now includes an initial Django REST Framework API foundation with
 - Staff directory, operational summaries and JSON export.
 - Browser-local demo persistence.
 
-## Run locally
+## Run the browser demonstration
 
-No build tools are required for this initial interface.
+No build tools are required for the initial interface.
 
 1. Download or clone this repository.
 2. Open `index.html` in a modern browser.
 3. Explore the sample records and create additional fictional records.
 
 The demo stores its records in the browser's `localStorage`. Use the reset option under Governance & settings to restore the original sample data.
+
+## Start the backend locally
+
+The API is under `backend/`. Follow the [API setup guide](backend/README.md) to create a Python environment, install dependencies, generate/apply migrations and run the tests. A local PostgreSQL + API development stack is also provided in `docker-compose.yml`; copy `backend/.env.example` to `backend/.env` first. Do not use the development compose defaults for production.
 
 ## Safety and privacy
 
