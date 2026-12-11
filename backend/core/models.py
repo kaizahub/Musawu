@@ -127,3 +127,20 @@ class Appointment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         indexes = [models.Index(fields=["facility", "starts_at"]), models.Index(fields=["facility", "status", "starts_at"])]
+
+
+class AuditEvent(models.Model):
+    """Application audit record. Production deployment must restrict UPDATE/DELETE at DB level."""
+    id = models.BigAutoField(primary_key=True)
+    facility = models.ForeignKey(Facility, null=True, blank=True, on_delete=models.PROTECT, related_name="audit_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    action = models.CharField(max_length=100)
+    resource_type = models.CharField(max_length=100)
+    resource_id = models.CharField(max_length=100, blank=True)
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+    request_id = models.CharField(max_length=100, blank=True)
+    source_ip = models.GenericIPAddressField(null=True, blank=True)
+    reason = models.TextField(blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "-occurred_at"]), models.Index(fields=["actor", "-occurred_at"])]
