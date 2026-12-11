@@ -615,7 +615,7 @@ class GoodsReceiptSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "received_at", "created_at"]
 
 
-from .models import NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
+from .models import NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, Membership, MedicationOrder
 
 class NursingCarePlanSerializer(serializers.ModelSerializer):
     tasks = serializers.SerializerMethodField()
