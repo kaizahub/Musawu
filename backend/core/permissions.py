@@ -1,8 +1,8 @@
 from rest_framework.permissions import BasePermission
-from .models import Membership
+from .models import Membership, RolePermission
 
 class FacilityAccess(BasePermission):
-    """Require an active membership for the selected facility on every request."""
+    """Facility selector is untrusted input; active membership is checked on every request."""
     def has_permission(self, request, view):
         facility_id = request.headers.get("X-Facility-ID")
         if not facility_id:
@@ -15,5 +15,12 @@ class FacilityAccess(BasePermission):
             return False
         request.facility = membership.facility
         request.membership = membership
-        required = getattr(view, "required_roles", None)
-        return not required or membership.role.code in required
+        role_map = getattr(view, "required_roles_by_method", {})
+        required_roles = role_map.get(request.method, getattr(view, "required_roles", None))
+        if required_roles and membership.role.code not in required_roles:
+            return False
+        permission_map = getattr(view, "required_permissions_by_method", {})
+        required_permission = permission_map.get(request.method)
+        if required_permission:
+            return RolePermission.objects.filter(role=membership.role, permission__code=required_permission).exists()
+        return True
