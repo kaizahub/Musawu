@@ -529,7 +529,7 @@ class StockIssueView(FacilityScopedView, APIView):
                 quantity=data["quantity"], unit_cost=batch.unit_cost, reference_type=data.get("reference_type", ""),
                 reference_id=data.get("reference_id", ""), reason=data.get("reason", ""), created_by=request.user)
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="STOCK_ISSUED", resource_type="StockMovement", resource_id=str(movement.id), metadata={"batch": batch.batch_number, "quantity": str(movement.quantity)})
-        return Response({"movement_id": str(movement.id), "quantity_issued": str(movement.quantity), "remaining_quantity": str(available-data["quantity"])})
+        return Response({"movement_id": str(movement.id), "quantity_issued": str(movement.quantity), "remaining_quantity": str((available-data["quantity"]).quantize(Decimal("0.001")))})
 
 
 class StockTransferView(FacilityScopedView, APIView):
