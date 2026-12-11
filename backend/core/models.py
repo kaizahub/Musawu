@@ -1,0 +1,129 @@
+import uuid
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+class User(models.AbstractUser):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    display_name = models.CharField(max_length=180, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    def save(self, *args, **kwargs):
+        if not self.display_name:
+            self.display_name = self.get_full_name() or self.username
+        super().save(*args, **kwargs)
+
+class Facility(models.Model):
+    class Type(models.TextChoices):
+        CLINIC = "CLINIC", "Clinic"
+        HEALTH_CENTRE = "HEALTH_CENTRE", "Health centre"
+        GENERAL_HOSPITAL = "GENERAL_HOSPITAL", "General hospital"
+        SPECIALISED_HOSPITAL = "SPECIALISED_HOSPITAL", "Specialised hospital"
+        OTHER = "OTHER", "Other"
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        SUSPENDED = "SUSPENDED", "Suspended"
+        CLOSED = "CLOSED", "Closed"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code = models.SlugField(max_length=60, unique=True)
+    name = models.CharField(max_length=200)
+    facility_type = models.CharField(max_length=30, choices=Type.choices)
+    country_code = models.CharField(max_length=2, default="UG")
+    timezone = models.CharField(max_length=64, default="Africa/Kampala")
+    currency_code = models.CharField(max_length=3, default="UGX")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return self.name
+
+class Role(models.Model):
+    code = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    def __str__(self):
+        return self.name
+
+class Permission(models.Model):
+    code = models.CharField(max_length=80, unique=True)
+    description = models.CharField(max_length=240)
+    def __str__(self):
+        return self.code
+
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="grants")
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["role", "permission"], name="uq_role_permission")]
+
+class Membership(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        SUSPENDED = "SUSPENDED", "Suspended"
+        ENDED = "ENDED", "Ended"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="facility_memberships")
+    role = models.ForeignKey(Role, on_delete=models.PROTECT)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "user", "role"], name="uq_facility_user_role")]
+
+class Patient(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        INACTIVE = "INACTIVE", "Inactive"
+        MERGED = "MERGED", "Merged"
+        DECEASED = "DECEASED", "Deceased"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="patients")
+    medical_record_number = models.CharField(max_length=60)
+    given_name = models.CharField(max_length=100)
+    middle_name = models.CharField(max_length=100, blank=True)
+    family_name = models.CharField(max_length=100)
+    date_of_birth = models.DateField(null=True, blank=True)
+    sex_at_registration = models.CharField(max_length=20, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    address = models.TextField(blank=True)
+    emergency_contact_name = models.CharField(max_length=180, blank=True)
+    emergency_contact_phone = models.CharField(max_length=40, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="registered_patients")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "medical_record_number"], name="uq_patient_facility_mrn")]
+        indexes = [models.Index(fields=["facility", "family_name", "given_name"]), models.Index(fields=["facility", "phone"])]
+
+class Department(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=120)
+    status = models.CharField(max_length=20, default="ACTIVE")
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_department_facility_code")]
+
+class Appointment(models.Model):
+    class Status(models.TextChoices):
+        SCHEDULED = "SCHEDULED", "Scheduled"
+        CONFIRMED = "CONFIRMED", "Confirmed"
+        CHECKED_IN = "CHECKED_IN", "Checked in"
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETED = "COMPLETED", "Completed"
+        CANCELLED = "CANCELLED", "Cancelled"
+        NO_SHOW = "NO_SHOW", "No show"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="appointments")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="appointments")
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.PROTECT)
+    clinician = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    appointment_type = models.CharField(max_length=80)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.SCHEDULED)
+    reason_for_visit = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_appointments")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "starts_at"]), models.Index(fields=["facility", "status", "starts_at"])]
