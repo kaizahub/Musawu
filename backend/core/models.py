@@ -478,3 +478,57 @@ class StockMovement(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(quantity__gt=0), name="ck_stock_movement_quantity_positive")]
         indexes = [models.Index(fields=["facility", "item", "location", "-created_at"]), models.Index(fields=["batch", "location", "-created_at"])]
+
+
+class MedicationOrder(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        ISSUED = "ISSUED", "Issued"
+        PARTIALLY_DISPENSED = "PARTIALLY_DISPENSED", "Partially dispensed"
+        DISPENSED = "DISPENSED", "Dispensed"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="medication_orders")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="medication_orders")
+    encounter = models.ForeignKey(Encounter, null=True, blank=True, on_delete=models.PROTECT, related_name="medication_orders")
+    prescription_number = models.CharField(max_length=64)
+    prescriber = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="prescribed_medication_orders")
+    status = models.CharField(max_length=24, choices=Status.choices, default="DRAFT")
+    clinical_notes = models.TextField(blank=True)
+    allergy_reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="allergy_reviewed_medication_orders")
+    allergy_reviewed_at = models.DateTimeField(null=True, blank=True)
+    allergy_review_notes = models.TextField(blank=True)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "prescription_number"], name="uq_prescription_facility_number")]
+        indexes = [models.Index(fields=["facility", "status", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
+
+
+class MedicationOrderLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(MedicationOrder, on_delete=models.PROTECT, related_name="lines")
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="prescription_lines")
+    dose = models.CharField(max_length=100)
+    route = models.CharField(max_length=40)
+    frequency = models.CharField(max_length=100)
+    duration_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    quantity_prescribed = models.DecimalField(max_digits=16, decimal_places=3)
+    quantity_dispensed = models.DecimalField(max_digits=16, decimal_places=3, default=0)
+    instructions = models.TextField(blank=True)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_prescribed__gt=0), name="ck_prescribed_quantity_positive"),
+            models.CheckConstraint(condition=models.Q(quantity_dispensed__gte=0), name="ck_dispensed_quantity_nonnegative"),
+        ]
+
+
+class MedicationDispense(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_line = models.ForeignKey(MedicationOrderLine, on_delete=models.PROTECT, related_name="dispenses")
+    batch = models.ForeignKey(StockBatch, on_delete=models.PROTECT, related_name="medication_dispenses")
+    location = models.ForeignKey(StockLocation, on_delete=models.PROTECT, related_name="medication_dispenses")
+    stock_movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, related_name="medication_dispense")
+    quantity = models.DecimalField(max_digits=16, decimal_places=3)
+    dispensed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="medication_dispenses")
+    dispensed_at = models.DateTimeField(auto_now_add=True)
