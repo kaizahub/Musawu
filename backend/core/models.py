@@ -316,3 +316,83 @@ class LabResult(models.Model):
     verified_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         indexes = [models.Index(fields=["facility", "status", "-entered_at"])]
+
+
+class ChartOfAccount(models.Model):
+    class AccountType(models.TextChoices):
+        ASSET = "ASSET", "Asset"
+        LIABILITY = "LIABILITY", "Liability"
+        EQUITY = "EQUITY", "Equity"
+        REVENUE = "REVENUE", "Revenue"
+        EXPENSE = "EXPENSE", "Expense"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="chart_of_accounts")
+    code = models.CharField(max_length=32)
+    name = models.CharField(max_length=160)
+    account_type = models.CharField(max_length=20, choices=AccountType.choices)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
+    allow_posting = models.BooleanField(default=True)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_account_facility_code")]
+        indexes = [models.Index(fields=["facility", "account_type", "active"])]
+
+
+class AccountingPeriod(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        CLOSED = "CLOSED", "Closed"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="accounting_periods")
+    name = models.CharField(max_length=80)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="closed_accounting_periods")
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "name"], name="uq_period_facility_name"),
+            models.CheckConstraint(condition=models.Q(end_date__gte=models.F("start_date")), name="ck_period_dates_valid"),
+        ]
+        indexes = [models.Index(fields=["facility", "start_date", "end_date"])]
+
+
+class JournalEntry(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        POSTED = "POSTED", "Posted"
+        REVERSED = "REVERSED", "Reversed"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="journal_entries")
+    period = models.ForeignKey(AccountingPeriod, on_delete=models.PROTECT, related_name="journal_entries")
+    entry_number = models.CharField(max_length=64)
+    entry_date = models.DateField()
+    description = models.TextField()
+    source_type = models.CharField(max_length=60, blank=True)
+    source_id = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_journal_entries")
+    created_at = models.DateTimeField(auto_now_add=True)
+    posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="posted_journal_entries")
+    posted_at = models.DateTimeField(null=True, blank=True)
+    reversal_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversals")
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "entry_number"], name="uq_journal_facility_number")]
+        indexes = [models.Index(fields=["facility", "status", "entry_date"]), models.Index(fields=["facility", "entry_date"])]
+
+
+class JournalLine(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    entry = models.ForeignKey(JournalEntry, on_delete=models.PROTECT, related_name="lines")
+    account = models.ForeignKey(ChartOfAccount, on_delete=models.PROTECT, related_name="journal_lines")
+    debit_amount = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    credit_amount = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    description = models.CharField(max_length=240, blank=True)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(debit_amount__gte=0), name="ck_journal_debit_nonnegative"),
+            models.CheckConstraint(condition=models.Q(credit_amount__gte=0), name="ck_journal_credit_nonnegative"),
+            models.CheckConstraint(condition=(models.Q(debit_amount__gt=0, credit_amount=0) | models.Q(credit_amount__gt=0, debit_amount=0)), name="ck_journal_line_one_side"),
+        ]
+        indexes = [models.Index(fields=["account", "entry"])]
