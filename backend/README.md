@@ -46,6 +46,12 @@ Commit generated migration files to Git. The Docker Compose `--run-syncdb` start
 - `POST /api/v1/laboratory/specimens/{uuid}/receive/` — record laboratory receipt of a collected specimen.
 - `GET/POST /api/v1/laboratory/results/` — list/enter test results.
 - `POST /api/v1/laboratory/results/{uuid}/verify/` — independent verification; the person entering a result cannot verify that same result.
+- `GET/POST /api/v1/finance/accounts/` — facility chart of accounts.
+- `GET/POST /api/v1/finance/periods/` — accounting periods.
+- `GET/POST /api/v1/finance/journals/` — draft double-entry journals with line-level debit and credit amounts.
+- `POST /api/v1/finance/journals/{uuid}/post/` — validate and post a balanced journal into an open period.
+- `GET /api/v1/finance/reports/trial-balance/?from=YYYY-MM-DD&to=YYYY-MM-DD` — trial balance from posted journals.
+- `GET /api/v1/finance/reports/income-statement/?from=YYYY-MM-DD&to=YYYY-MM-DD` — revenue, expenses and surplus/deficit from posted journals.
 
 For facility-scoped requests send `Authorization: Bearer <access-token>` and `X-Facility-ID: <facility-uuid>`. A facility ID is only a selector; the API verifies active membership on every request.
 
