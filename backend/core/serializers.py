@@ -44,6 +44,11 @@ class EncounterSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "clinician", "status", "created_at", "updated_at", "signed_at", "signed_by", "patient_name"]
     def get_patient_name(self, obj):
         return f"{obj.patient.given_name} {obj.patient.family_name}"
+    def validate_patient(self, patient):
+        request = self.context.get("request")
+        if request and patient.facility_id != request.facility.id:
+            raise serializers.ValidationError("Patient does not belong to the selected facility.")
+        return patient
 
 class PatientAllergySerializer(serializers.ModelSerializer):
     class Meta:
