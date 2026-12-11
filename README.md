@@ -4,7 +4,7 @@ Musawu is being developed as a modular hospital information platform for clinics
 
 ## Current milestone
 
-The repository now includes an initial Django REST Framework API foundation with JWT authentication, facility membership checks, patient and appointment endpoints, role/permission seeding and audit events. It also contains an enterprise finance and audit database migration. It introduces double-entry accounting foundations, controlled journal posting/reversal, supplier and purchasing structures, bank reconciliation structures, audit/export job tracking, and core finance/stock reporting views. See [Finance, audit and management intelligence](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md).
+The repository now includes a Django REST Framework API foundation with JWT authentication, facility membership checks, role-based permissions and audit events. The server-side workflows cover patient registration, clinical encounters, allergies, vital signs, laboratory orders/specimens/results, independent result verification, clinician-issued medication orders, pharmacist allergy review, batch stock control, double-entry accounting, journal posting, accounting periods and financial reports. These are foundations for further implementation, not a claim of production readiness.
 
 - Responsive hospital operations dashboard.
 - Synthetic patient directory and registration.
@@ -29,7 +29,7 @@ The demo stores its records in the browser's `localStorage`. Use the reset optio
 
 ## Start the backend locally
 
-The API is under `backend/`. Follow the [API setup guide](backend/README.md) to create a Python environment, install dependencies, generate/apply migrations and run the tests. A local PostgreSQL + API development stack is also provided in `docker-compose.yml`; copy `backend/.env.example` to `backend/.env` first. Do not use the development compose defaults for production.
+The API is under `backend/`. Follow the [API setup guide](backend/README.md) to create a Python environment, install dependencies, apply the committed migrations and run the tests. A local PostgreSQL + API development stack is also provided in `docker-compose.yml`; copy `backend/.env.example` to `backend/.env` first. Do not use the development compose defaults for production.
 
 ## Safety and privacy
 
@@ -38,7 +38,7 @@ The API is under `backend/`. Follow the [API setup guide](backend/README.md) to 
 - All seeded records are fictional.
 - Do not enter real patient, staff, clinical or financial information.
 - The new API foundation provides JWT authentication and facility membership checks, but production-grade MFA, full permission administration, encryption/key management, backup/restore, hardened audit immutability and independent security review are still outstanding.
-- Clinical notes are documentation examples only. Musawu does not diagnose, triage, prescribe, interpret laboratory results, or replace qualified healthcare professionals.
+- Clinical records and prescriptions are created by authorised professionals; Musawu does not autonomously diagnose, triage, prescribe or interpret laboratory results. The current workflows are not a substitute for validated clinical protocols, professional judgement or regulatory approval.
 - The payment screen is a local demonstration and does not process money.
 
 ## Repository structure
