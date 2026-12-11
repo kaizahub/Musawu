@@ -291,4 +291,3 @@ class MedicationDispenseSerializer(serializers.Serializer):
     batch = serializers.UUIDField()
     location = serializers.UUIDField()
     quantity = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=0.001)
-    instructions_given = serializers.BooleanField(default=True)
