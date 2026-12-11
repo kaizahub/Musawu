@@ -803,3 +803,136 @@ class TransferAdmissionView(FacilityScopedView, APIView):
             admission.save(update_fields=["bed"])
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INPATIENT_BED_TRANSFERRED", resource_type="BedTransfer", resource_id=str(transfer.id))
         return Response({"transfer_id": str(transfer.id), "admission": AdmissionSerializer(admission).data})
+
+
+from .models import Invoice, InvoiceLine, PatientPayment, PaymentRefund
+from .serializers import InvoiceSerializer, PatientPaymentSerializer, PaymentRefundSerializer
+
+
+class InvoiceListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InvoiceSerializer
+    required_permissions_by_method = {"GET": "BILLING.INVOICE.READ", "POST": "BILLING.INVOICE.CREATE"}
+    def get_queryset(self):
+        qs = Invoice.objects.filter(facility=self.request.facility).select_related("patient").prefetch_related("lines", "payments__refunds").order_by("-created_at")
+        status, patient = self.request.query_params.get("status"), self.request.query_params.get("patient")
+        if status: qs = qs.filter(status=status)
+        if patient: qs = qs.filter(patient_id=patient)
+        return qs
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            invoice = serializer.save(facility=request.facility, created_by=request.user)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INVOICE_DRAFT_CREATED",
+                resource_type="Invoice", resource_id=str(invoice.id))
+        return Response(self.get_serializer(invoice).data, status=201)
+
+
+class IssueInvoiceView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "BILLING.INVOICE.ISSUE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            invoice = Invoice.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not invoice: raise NotFound()
+            if invoice.status != Invoice.Status.DRAFT: raise ValidationError("Only draft invoices can be issued.")
+            if not invoice.lines.exists(): raise ValidationError("An invoice must contain at least one line.")
+            invoice.status, invoice.issued_at = Invoice.Status.ISSUED, timezone.now()
+            invoice.save(update_fields=["status", "issued_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INVOICE_ISSUED",
+                resource_type="Invoice", resource_id=str(invoice.id))
+        return Response(InvoiceSerializer(invoice, context={"request": request}).data)
+
+
+class VoidInvoiceView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "BILLING.INVOICE.VOID"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        reason = str(request.data.get("reason", "")).strip()
+        if not reason: raise ValidationError({"reason": "A void reason is required."})
+        with transaction.atomic():
+            invoice = Invoice.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not invoice: raise NotFound()
+            if invoice.status not in {Invoice.Status.DRAFT, Invoice.Status.ISSUED} or invoice.payments.exists():
+                raise ValidationError("Only an unpaid draft or issued invoice can be voided.")
+            invoice.status = Invoice.Status.VOID
+            invoice.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INVOICE_VOIDED",
+                resource_type="Invoice", resource_id=str(invoice.id), reason=reason)
+        return Response({"id": str(invoice.id), "status": invoice.status})
+
+
+class PatientPaymentListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = PatientPaymentSerializer
+    required_permissions_by_method = {"GET": "BILLING.PAYMENT.READ", "POST": "BILLING.PAYMENT.RECEIVE"}
+    def get_queryset(self):
+        qs = PatientPayment.objects.filter(facility=self.request.facility).select_related("invoice", "invoice__patient").prefetch_related("refunds").order_by("-received_at")
+        invoice = self.request.query_params.get("invoice")
+        if invoice: qs = qs.filter(invoice_id=invoice)
+        return qs
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            invoice = Invoice.objects.select_for_update().filter(facility=request.facility, pk=data["invoice"].id).first()
+            if not invoice: return Response({"detail": "Invoice not found."}, status=404)
+            existing = PatientPayment.objects.filter(facility=request.facility, idempotency_key=data["idempotency_key"]).first()
+            if existing:
+                if existing.invoice_id != invoice.id or existing.amount != data["amount"] or existing.method != data["method"]:
+                    return Response({"detail": "Idempotency key was already used for a different payment."}, status=409)
+                return Response(self.get_serializer(existing).data, status=200)
+            if invoice.status not in {Invoice.Status.ISSUED, Invoice.Status.PARTIALLY_PAID}:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"invoice": "Invoice is not open for payment."})
+            total = sum((line.line_total for line in invoice.lines.all()), Decimal("0.00"))
+            gross_paid = sum((p.amount for p in invoice.payments.all()), Decimal("0.00"))
+            refunds = sum((r.amount for p in invoice.payments.all() for r in p.refunds.all()), Decimal("0.00"))
+            outstanding = total - (gross_paid - refunds)
+            if data["amount"] > outstanding:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"amount": "Payment exceeds the outstanding invoice balance."})
+            payment = PatientPayment.objects.create(facility=request.facility, invoice=invoice,
+                receipt_number=data["receipt_number"], idempotency_key=data["idempotency_key"], amount=data["amount"],
+                method=data["method"], reference=data.get("reference", ""), received_by=request.user)
+            net_paid = gross_paid + payment.amount - refunds
+            invoice.status = Invoice.Status.PAID if net_paid == total else Invoice.Status.PARTIALLY_PAID
+            invoice.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_PAYMENT_RECEIVED",
+                resource_type="PatientPayment", resource_id=str(payment.id),
+                metadata={"invoice_id": str(invoice.id), "amount": str(payment.amount), "method": payment.method})
+        return Response(self.get_serializer(payment).data, status=201)
+
+
+class PaymentRefundListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = PaymentRefundSerializer
+    required_permissions_by_method = {"GET": "BILLING.REFUND.READ", "POST": "BILLING.REFUND.CREATE"}
+    def get_queryset(self):
+        return PaymentRefund.objects.filter(facility=self.request.facility).select_related("payment", "payment__invoice").order_by("-refunded_at")
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            payment = PatientPayment.objects.select_for_update().filter(facility=request.facility, pk=data["payment"].id).first()
+            if not payment: 
+                from rest_framework.exceptions import NotFound
+                raise NotFound()
+            already_refunded = sum((r.amount for r in payment.refunds.all()), Decimal("0.00"))
+            if data["amount"] > payment.amount - already_refunded:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"amount": "Refund exceeds the unrefunded payment amount."})
+            refund = PaymentRefund.objects.create(facility=request.facility, payment=payment,
+                refund_number=data["refund_number"], amount=data["amount"], reason=data["reason"], refunded_by=request.user)
+            invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id, facility=request.facility)
+            gross_paid = sum((p.amount for p in invoice.payments.all()), Decimal("0.00"))
+            refunds = sum((r.amount for p in invoice.payments.all() for r in p.refunds.all()), Decimal("0.00"))
+            total = sum((line.line_total for line in invoice.lines.all()), Decimal("0.00"))
+            net_paid = gross_paid - refunds
+            if invoice.status != Invoice.Status.VOID:
+                invoice.status = Invoice.Status.PAID if net_paid == total else (Invoice.Status.PARTIALLY_PAID if net_paid > 0 else Invoice.Status.ISSUED)
+                invoice.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_PAYMENT_REFUNDED",
+                resource_type="PaymentRefund", resource_id=str(refund.id),
+                metadata={"payment_id": str(payment.id), "invoice_id": str(invoice.id), "amount": str(refund.amount)})
+        return Response(self.get_serializer(refund).data, status=201)
