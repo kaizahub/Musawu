@@ -6,9 +6,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -936,3 +936,134 @@ class PaymentRefundListCreateView(FacilityScopedView, generics.ListCreateAPIView
                 resource_type="PaymentRefund", resource_id=str(refund.id),
                 metadata={"payment_id": str(payment.id), "invoice_id": str(invoice.id), "amount": str(refund.amount)})
         return Response(self.get_serializer(refund).data, status=201)
+
+
+class InsuranceProviderListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InsuranceProviderSerializer
+    required_permissions_by_method = {"GET": "INSURANCE.PROVIDER.READ", "POST": "INSURANCE.PROVIDER.MANAGE"}
+    def get_queryset(self):
+        return InsuranceProvider.objects.filter(facility=self.request.facility).order_by("name")
+    def perform_create(self, serializer):
+        provider = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="INSURANCE_PROVIDER_CREATED", resource_type="InsuranceProvider", resource_id=str(provider.id))
+
+
+class InsurancePolicyListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InsurancePolicySerializer
+    required_permissions_by_method = {"GET": "INSURANCE.POLICY.READ", "POST": "INSURANCE.POLICY.MANAGE"}
+    def get_queryset(self):
+        qs = InsurancePolicy.objects.filter(facility=self.request.facility).select_related("provider", "patient")
+        patient = self.request.query_params.get("patient")
+        return qs.filter(patient_id=patient) if patient else qs
+    def perform_create(self, serializer):
+        policy = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="INSURANCE_POLICY_CREATED", resource_type="InsurancePolicy", resource_id=str(policy.id))
+
+
+class InsuranceClaimListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InsuranceClaimSerializer
+    required_permissions_by_method = {"GET": "INSURANCE.CLAIM.READ", "POST": "INSURANCE.CLAIM.CREATE"}
+    def get_queryset(self):
+        qs = InsuranceClaim.objects.filter(facility=self.request.facility).select_related("policy", "policy__provider", "invoice").prefetch_related("settlements").order_by("-created_at")
+        status = self.request.query_params.get("status")
+        return qs.filter(status=status) if status else qs
+    def perform_create(self, serializer):
+        policy, invoice = serializer.validated_data["policy"], serializer.validated_data["invoice"]
+        if invoice.patient_id != policy.patient_id:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"invoice": "Invoice patient does not match the insured patient."})
+        invoice_total = sum((line.line_total for line in invoice.lines.all()), Decimal("0.00"))
+        if serializer.validated_data["claimed_amount"] > invoice_total:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"claimed_amount": "Claim cannot exceed the invoice total."})
+        claim = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
+            action="INSURANCE_CLAIM_CREATED", resource_type="InsuranceClaim", resource_id=str(claim.id))
+
+
+class SubmitInsuranceClaimView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INSURANCE.CLAIM.SUBMIT"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            claim = InsuranceClaim.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not claim: raise NotFound()
+            if claim.status != InsuranceClaim.Status.DRAFT:
+                raise ValidationError("Only draft claims can be submitted.")
+            if claim.policy.valid_from > timezone.localdate() or claim.policy.valid_to and claim.policy.valid_to < timezone.localdate() or not claim.policy.active:
+                raise ValidationError("The insurance policy is not currently valid.")
+            claim.status, claim.submitted_at = InsuranceClaim.Status.SUBMITTED, timezone.now()
+            claim.save(update_fields=["status", "submitted_at"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="INSURANCE_CLAIM_SUBMITTED", resource_type="InsuranceClaim", resource_id=str(claim.id))
+        return Response(InsuranceClaimSerializer(claim, context={"request": request}).data)
+
+
+class DecideInsuranceClaimView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "INSURANCE.CLAIM.DECIDE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        decision = str(request.data.get("decision", "")).upper()
+        reference = str(request.data.get("insurer_reference", "")).strip()
+        notes = str(request.data.get("decision_notes", "")).strip()
+        try: approved = Decimal(str(request.data.get("approved_amount", "0")))
+        except Exception: raise ValidationError({"approved_amount": "Enter a valid amount."})
+        if decision not in {"ACCEPTED", "PARTIALLY_APPROVED", "REJECTED"}:
+            raise ValidationError({"decision": "Choose ACCEPTED, PARTIALLY_APPROVED or REJECTED."})
+        with transaction.atomic():
+            claim = InsuranceClaim.objects.select_for_update().filter(facility=request.facility, pk=pk).first()
+            if not claim: raise NotFound()
+            if claim.status != InsuranceClaim.Status.SUBMITTED:
+                raise ValidationError("Only submitted claims can receive a payer decision.")
+            if approved < 0 or approved > claim.claimed_amount:
+                raise ValidationError({"approved_amount": "Approved amount must be between zero and the claimed amount."})
+            if decision == "ACCEPTED" and approved != claim.claimed_amount:
+                raise ValidationError({"approved_amount": "An accepted claim must approve the full claimed amount."})
+            if decision == "PARTIALLY_APPROVED" and not (0 < approved < claim.claimed_amount):
+                raise ValidationError({"approved_amount": "A partial approval must be greater than zero and below the claimed amount."})
+            if decision == "REJECTED" and approved != 0:
+                raise ValidationError({"approved_amount": "A rejected claim must have zero approved amount."})
+            claim.status, claim.approved_amount = decision, approved
+            claim.decision_at, claim.insurer_reference, claim.decision_notes = timezone.now(), reference, notes
+            claim.save(update_fields=["status", "approved_amount", "decision_at", "insurer_reference", "decision_notes"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="INSURANCE_CLAIM_DECIDED", resource_type="InsuranceClaim", resource_id=str(claim.id),
+                metadata={"decision": decision, "approved_amount": str(approved), "insurer_reference": reference})
+        return Response(InsuranceClaimSerializer(claim, context={"request": request}).data)
+
+
+class InsuranceSettlementListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = InsuranceClaimSettlementSerializer
+    required_permissions_by_method = {"GET": "INSURANCE.SETTLEMENT.READ", "POST": "INSURANCE.SETTLEMENT.RECORD"}
+    def get_queryset(self):
+        qs = InsuranceClaimSettlement.objects.filter(facility=self.request.facility).select_related("claim")
+        claim = self.request.query_params.get("claim")
+        return qs.filter(claim_id=claim).order_by("-received_at") if claim else qs.order_by("-received_at")
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            claim = InsuranceClaim.objects.select_for_update().filter(facility=request.facility, pk=data["claim"].id).first()
+            if not claim:
+                from rest_framework.exceptions import NotFound
+                raise NotFound()
+            if claim.status not in {InsuranceClaim.Status.ACCEPTED, InsuranceClaim.Status.PARTIALLY_APPROVED, InsuranceClaim.Status.PARTIALLY_SETTLED}:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"claim": "Only approved claims can receive settlements."})
+            settled = sum((item.amount for item in claim.settlements.all()), Decimal("0.00"))
+            if data["amount"] > claim.approved_amount - settled:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"amount": "Settlement exceeds the outstanding approved amount."})
+            settlement = InsuranceClaimSettlement.objects.create(facility=request.facility, claim=claim,
+                settlement_number=data["settlement_number"], amount=data["amount"], method=data["method"],
+                reference=data.get("reference", ""), recorded_by=request.user)
+            new_total = settled + settlement.amount
+            claim.status = InsuranceClaim.Status.SETTLED if new_total == claim.approved_amount else InsuranceClaim.Status.PARTIALLY_SETTLED
+            claim.save(update_fields=["status"])
+            AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                action="INSURANCE_CLAIM_SETTLED", resource_type="InsuranceClaimSettlement", resource_id=str(settlement.id),
+                metadata={"claim_id": str(claim.id), "amount": str(settlement.amount), "cumulative_settled": str(new_total)})
+        return Response(self.get_serializer(settlement).data, status=201)
