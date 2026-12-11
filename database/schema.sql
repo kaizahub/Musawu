@@ -119,7 +119,9 @@ CREATE TABLE appointments (
   reason_for_visit text,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (facility_id, id),
   FOREIGN KEY (facility_id, patient_id) REFERENCES patients(facility_id, id),
+  FOREIGN KEY (facility_id, department_id) REFERENCES departments(facility_id, id),
   CHECK (ends_at IS NULL OR ends_at > starts_at)
 );
 
