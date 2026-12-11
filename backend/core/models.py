@@ -565,7 +565,6 @@ class Bed(models.Model):
     active = models.BooleanField(default=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["ward", "bed_number"], name="uq_bed_ward_number")]
-        indexes = [models.Index(fields=["facility", "ward", "status"])]
 
 
 class Admission(models.Model):
@@ -592,7 +591,7 @@ class Admission(models.Model):
             models.UniqueConstraint(fields=["patient"], condition=models.Q(status="ADMITTED"), name="uq_patient_one_active_admission"),
             models.UniqueConstraint(fields=["bed"], condition=models.Q(status="ADMITTED"), name="uq_bed_one_active_admission"),
         ]
-        indexes = [models.Index(fields=["facility", "status", "-admitted_at"])]
+
 
 
 class BedTransfer(models.Model):
