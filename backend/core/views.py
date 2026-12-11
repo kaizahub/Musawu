@@ -1,4 +1,6 @@
+from .accounting_services import post_source_event
 from decimal import Decimal
+from datetime import date
 from django.db import transaction
 from django.db.models import Count, Q, Sum, F
 from django.utils import timezone
@@ -6,9 +8,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -361,6 +363,17 @@ class PostJournalEntryView(FacilityScopedView, APIView):
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="JOURNAL_POSTED", resource_type="JournalEntry", resource_id=str(entry.id), metadata={"debits": str(debits), "credits": str(credits)})
             entry.refresh_from_db()
         return Response(JournalEntrySerializer(entry).data)
+
+
+
+class FinancialAccountMappingListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = FinancialAccountMappingSerializer
+    required_permissions_by_method = {"GET": "FINANCE.MAPPING.READ", "POST": "FINANCE.MAPPING.MANAGE"}
+    def get_queryset(self):
+        return FinancialAccountMapping.objects.filter(facility=self.request.facility).select_related("debit_account", "credit_account").order_by("event_type")
+    def perform_create(self, serializer):
+        mapping = serializer.save(facility=self.request.facility, updated_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="FINANCIAL_ACCOUNT_MAPPING_CREATED", resource_type="FinancialAccountMapping", resource_id=str(mapping.id), metadata={"event_type": mapping.event_type})
 
 
 class TrialBalanceView(FacilityScopedView, APIView):
@@ -839,6 +852,7 @@ class IssueInvoiceView(FacilityScopedView, APIView):
             if not invoice.lines.exists(): raise ValidationError("An invoice must contain at least one line.")
             invoice.status, invoice.issued_at = Invoice.Status.ISSUED, timezone.now()
             invoice.save(update_fields=["status", "issued_at"])
+            accounting_result = post_source_event(request.facility, request.user, "INVOICE_ISSUED", invoice, sum((line.line_total for line in invoice.lines.all()), Decimal("0.00")), invoice.issued_at.date())
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INVOICE_ISSUED",
                 resource_type="Invoice", resource_id=str(invoice.id))
         return Response(InvoiceSerializer(invoice, context={"request": request}).data)
@@ -898,6 +912,7 @@ class PatientPaymentListCreateView(FacilityScopedView, generics.ListCreateAPIVie
             net_paid = gross_paid + payment.amount - refunds
             invoice.status = Invoice.Status.PAID if net_paid == total else Invoice.Status.PARTIALLY_PAID
             invoice.save(update_fields=["status"])
+            accounting_result = post_source_event(request.facility, request.user, "PAYMENT_" + payment.method, payment, payment.amount, payment.received_at.date())
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_PAYMENT_RECEIVED",
                 resource_type="PatientPayment", resource_id=str(payment.id),
                 metadata={"invoice_id": str(invoice.id), "amount": str(payment.amount), "method": payment.method})
@@ -932,6 +947,7 @@ class PaymentRefundListCreateView(FacilityScopedView, generics.ListCreateAPIView
             if invoice.status != Invoice.Status.VOID:
                 invoice.status = Invoice.Status.PAID if net_paid == total else (Invoice.Status.PARTIALLY_PAID if net_paid > 0 else Invoice.Status.ISSUED)
                 invoice.save(update_fields=["status"])
+            accounting_result = post_source_event(request.facility, request.user, "PAYMENT_REFUND", refund, refund.amount, refund.refunded_at.date())
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="PATIENT_PAYMENT_REFUNDED",
                 resource_type="PaymentRefund", resource_id=str(refund.id),
                 metadata={"payment_id": str(payment.id), "invoice_id": str(invoice.id), "amount": str(refund.amount)})
