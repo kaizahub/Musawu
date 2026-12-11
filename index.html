@@ -230,7 +230,25 @@ async function recordPayment(id){let i=db.invoices.find(x=>x.id===id),remaining=
 function advanceAppointment(id){if(apiSession)return alert('Appointment status changes are not yet enabled in this browser integration.');let a=db.appointments.find(x=>x.id===id),states=['Scheduled','Checked in','Completed','Cancelled'],next=states[(states.indexOf(a.status)+1)%states.length];if(!confirm('Change appointment status to '+next+'?'))return;a.status=next;log('Appointment '+id+' status changed to '+next+'.');persist()}
 function openStaffModal(){if(apiSession)return alert('This module is not connected to the live API yet. Switch to demo mode to use sample workflows.');openModal('Add staff member',[{name:'name',label:'Full name',required:true},{name:'role',label:'Role',required:true},{name:'dept',label:'Department',required:true},{name:'id',label:'Staff ID',required:true}],d=>{db.staff.push({...d,status:'Active'});log('Staff record added for '+d.name+'.')})}
 function saveFacility(){localStorage.setItem('musawu_facility_name',$('facilityName').value);alert('Facility name saved in this browser only.')}
-function exportData(){if(apiSession)return alert('In connected mode, use the permission-checked backend PDF, Word or Excel report exports.');let blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),environment:'DEMO_SYNTHETIC_DATA',data:db},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='musawu-demo-export.json';a.click();URL.revokeObjectURL(url)}
+async function exportData(){
+ if(apiSession){
+  const dataset=(prompt('Choose report dataset: patients, invoices or staff','patients')||'').trim().toLowerCase();
+  if(!['patients','invoices','staff'].includes(dataset))return;
+  const format=(prompt('Choose file format: pdf, docx or xlsx','xlsx')||'').trim().toLowerCase();
+  if(!['pdf','docx','xlsx'].includes(format))return;
+  const download=()=>fetch(apiSession.baseUrl+'/api/v1/exports/'+dataset+'/?format='+format,{headers:{Authorization:'Bearer '+apiSession.access,'X-Facility-ID':apiSession.facility.id}});
+  try{
+   let response=await download();
+   if(response.status===401){await apiRequest('/api/v1/facilities/');response=await download();}
+   if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.detail||'Export failed. Check your report permissions.');}
+   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download='musawu-'+dataset+'-'+new Date().toISOString().slice(0,10)+'.'+format;
+   document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }catch(error){alert(error.message);}
+  return;
+ }
+ let blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),environment:'DEMO_SYNTHETIC_DATA',data:db},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='musawu-demo-export.json';a.click();URL.revokeObjectURL(url);
+}
 function resetDemo(){if(apiSession)return alert('Disconnect from the live facility before resetting synthetic demo data.');if(!confirm('Reset all local demo records to the original synthetic sample data?'))return;db=structuredClone(seed);persist();alert('Demo data reset.')}
 renderAll();
 </script>
