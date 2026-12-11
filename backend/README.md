@@ -124,3 +124,14 @@ Claim submission checks policy validity. Decisions enforce consistent approved a
 Goods receipt creation locks the purchase order and order lines, checks facility ownership and remaining ordered quantities, creates or validates batch records, and writes stock-in ledger movements at the selected stock location. Partial receipts are supported and order status advances to PARTIALLY_RECEIVED or RECEIVED. Expired stock cannot be received as available inventory. The `PROCUREMENT_OFFICER` role can create orders and receive goods; purchase-order approval is not granted to that role by default, allowing approval to be delegated separately.
 
 This is a procurement and inventory subledger foundation. Supplier invoices, accounts payable, three-way matching, returns, budget controls, contract pricing and automatic general-ledger posting remain outstanding.
+
+
+## Nursing API
+
+- `GET/POST /api/v1/nursing/care-plans/` — patient care plans; filter with `?patient=<uuid>`.
+- `GET/POST /api/v1/nursing/tasks/` — care-plan tasks; filter by `care_plan` or `status`.
+- `POST /api/v1/nursing/tasks/{id}/close/` — record COMPLETED or NOT_DONE with an outcome.
+- `GET/POST /api/v1/nursing/notes/` — assessments, progress notes, shift handovers and escalations.
+- `GET/POST /api/v1/nursing/medication-administrations/` — medication administration chart; filter by patient.
+
+Medication administration records require an issued prescription with a recorded pharmacist allergy review. GIVEN entries record administered time, dose and route; omitted, refused, held or not-given entries require a reason. A unique prescription-line/scheduled-time constraint prevents duplicate scheduled administrations. These are documentation controls, not dose calculation, interaction checking, clinical decision support or proof that a medicine was physically administered. Clinical governance and nurse-led acceptance testing remain mandatory.
