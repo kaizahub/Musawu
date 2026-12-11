@@ -726,7 +726,7 @@ class FinancialAccountMappingSerializer(serializers.ModelSerializer):
         return attrs
 
 
-from .models import EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, Membership
+from .models import EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, PayrollRule, PayrollRun, PayrollItem, PayrollDeductionLine, Membership
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):
     class Meta:
@@ -811,3 +811,43 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
         if not attrs.get("reason", "").strip():
             raise serializers.ValidationError({"reason": "A reason is required."})
         return attrs
+
+
+class PayrollRuleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PayrollRule
+        fields = ["id","code","name","rate_percent","fixed_amount","basis","employer_contribution","effective_from","effective_to","active","created_at"]
+        read_only_fields = ["id","created_at"]
+    def validate(self, attrs):
+        if attrs.get("rate_percent", Decimal("0")) == 0 and attrs.get("fixed_amount", Decimal("0")) == 0:
+            raise serializers.ValidationError("Set a non-zero percentage or fixed amount.")
+        if attrs.get("effective_to") and attrs.get("effective_from") and attrs["effective_to"] < attrs["effective_from"]:
+            raise serializers.ValidationError({"effective_to":"Effective end date cannot precede the start date."})
+        return attrs
+
+
+class PayrollDeductionLineSerializer(serializers.ModelSerializer):
+    rule_code = serializers.CharField(source="rule.code", read_only=True)
+    rule_name = serializers.CharField(source="rule.name", read_only=True)
+    class Meta:
+        model = PayrollDeductionLine
+        fields = ["id","rule_code","rule_name","calculation_base","rate_percent","fixed_amount","amount","employer_contribution"]
+
+
+class PayrollItemSerializer(serializers.ModelSerializer):
+    employee_number = serializers.CharField(source="employee.employee_number", read_only=True)
+    employee_name = serializers.SerializerMethodField()
+    deduction_lines = PayrollDeductionLineSerializer(many=True, read_only=True)
+    class Meta:
+        model = PayrollItem
+        fields = ["id","employee","employee_number","employee_name","base_pay","gross_pay","employee_deductions","employer_contributions","net_pay","deduction_lines"]
+    def get_employee_name(self,obj):
+        return f"{obj.employee.given_name} {obj.employee.family_name}"
+
+
+class PayrollRunSerializer(serializers.ModelSerializer):
+    items = PayrollItemSerializer(many=True, read_only=True)
+    class Meta:
+        model = PayrollRun
+        fields = ["id","period_start","period_end","currency_code","status","gross_total","deductions_total","employer_contributions_total","net_total","items","created_at","approved_by","approved_at"]
+        read_only_fields = fields
