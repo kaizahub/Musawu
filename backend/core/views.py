@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
@@ -5,9 +6,9 @@ from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult
+from .models import Appointment, Facility, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine
 from .permissions import FacilityAccess
-from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer
+from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
@@ -295,3 +296,112 @@ class VerifyLabResultView(FacilityScopedView, APIView):
             order.save(update_fields=["status"])
             AuditEvent.objects.create(facility=request.facility, actor=request.user, action="LAB_RESULT_VERIFIED", resource_type="LabResult", resource_id=str(result.id))
         return Response(LabResultSerializer(result).data)
+
+
+class ChartOfAccountListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = ChartOfAccountSerializer
+    required_permissions_by_method = {"GET": "FINANCE.ACCOUNT.READ", "POST": "FINANCE.ACCOUNT.MANAGE"}
+    def get_queryset(self):
+        return ChartOfAccount.objects.filter(facility=self.request.facility).select_related("parent").order_by("code")
+    def perform_create(self, serializer):
+        account = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="ACCOUNT_CREATED", resource_type="ChartOfAccount", resource_id=str(account.id))
+
+
+class AccountingPeriodListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = AccountingPeriodSerializer
+    required_permissions_by_method = {"GET": "FINANCE.PERIOD.READ", "POST": "FINANCE.PERIOD.MANAGE"}
+    def get_queryset(self):
+        return AccountingPeriod.objects.filter(facility=self.request.facility).order_by("-start_date")
+    def perform_create(self, serializer):
+        period = serializer.save(facility=self.request.facility)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="ACCOUNTING_PERIOD_CREATED", resource_type="AccountingPeriod", resource_id=str(period.id))
+
+
+class JournalEntryListCreateView(FacilityScopedView, generics.ListCreateAPIView):
+    serializer_class = JournalEntrySerializer
+    required_permissions_by_method = {"GET": "FINANCE.JOURNAL.READ", "POST": "FINANCE.JOURNAL.CREATE"}
+    def get_queryset(self):
+        qs = JournalEntry.objects.filter(facility=self.request.facility).prefetch_related("lines__account").order_by("-entry_date", "-created_at")
+        status = self.request.query_params.get("status")
+        period_id = self.request.query_params.get("period")
+        if status: qs = qs.filter(status=status)
+        if period_id: qs = qs.filter(period_id=period_id)
+        return qs
+    def perform_create(self, serializer):
+        entry = serializer.save(facility=self.request.facility, created_by=self.request.user)
+        AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user, action="JOURNAL_DRAFT_CREATED", resource_type="JournalEntry", resource_id=str(entry.id))
+
+
+class PostJournalEntryView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"POST": "FINANCE.JOURNAL.POST"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        with transaction.atomic():
+            entry = JournalEntry.objects.select_for_update().select_related("period").filter(facility=request.facility, pk=pk).first()
+            if not entry: raise NotFound()
+            if entry.status != JournalEntry.Status.DRAFT:
+                raise ValidationError("Only draft journal entries can be posted.")
+            period = AccountingPeriod.objects.select_for_update().get(pk=entry.period_id, facility=request.facility)
+            if period.status != AccountingPeriod.Status.OPEN:
+                raise ValidationError("The accounting period is closed.")
+            if not (period.start_date <= entry.entry_date <= period.end_date):
+                raise ValidationError("Journal date is outside the accounting period.")
+            lines = list(entry.lines.select_related("account"))
+            if len(lines) < 2:
+                raise ValidationError("A journal must contain at least two lines.")
+            if any(line.account.facility_id != request.facility.id or not line.account.active or not line.account.allow_posting for line in lines):
+                raise ValidationError("Every journal line must use an active posting account belonging to this facility.")
+            debits = sum((line.debit_amount for line in lines), Decimal("0.00"))
+            credits = sum((line.credit_amount for line in lines), Decimal("0.00"))
+            if debits <= 0 or debits != credits:
+                raise ValidationError({"journal": "The journal must balance: total debits must equal total credits and be greater than zero."})
+            now = timezone.now()
+            JournalEntry.objects.filter(pk=entry.pk).update(status=JournalEntry.Status.POSTED, posted_by=request.user, posted_at=now)
+            AuditEvent.objects.create(facility=request.facility, actor=request.user, action="JOURNAL_POSTED", resource_type="JournalEntry", resource_id=str(entry.id), metadata={"debits": str(debits), "credits": str(credits)})
+            entry.refresh_from_db()
+        return Response(JournalEntrySerializer(entry).data)
+
+
+class TrialBalanceView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"GET": "FINANCE.REPORT.READ"}
+    def get(self, request):
+        from django.utils.dateparse import parse_date
+        start = parse_date(request.query_params.get("from", ""))
+        end = parse_date(request.query_params.get("to", ""))
+        if not start or not end or end < start:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"date_range": "Provide valid from and to dates, with to on or after from."})
+        lines = JournalLine.objects.filter(entry__facility=request.facility, entry__status=JournalEntry.Status.POSTED, entry__entry_date__range=(start, end)).select_related("account")
+        totals = {}
+        for line in lines:
+            row = totals.setdefault(str(line.account_id), {"account_code": line.account.code, "account_name": line.account.name, "account_type": line.account.account_type, "debit": Decimal("0.00"), "credit": Decimal("0.00")})
+            row["debit"] += line.debit_amount
+            row["credit"] += line.credit_amount
+        rows = [{**v, "debit": str(v["debit"]), "credit": str(v["credit"]), "net_debit": str(v["debit"] - v["credit"])} for v in sorted(totals.values(), key=lambda x:x["account_code"])]
+        total_debits = sum((v["debit"] for v in totals.values()), Decimal("0.00"))
+        total_credits = sum((v["credit"] for v in totals.values()), Decimal("0.00"))
+        AuditEvent.objects.create(facility=request.facility, actor=request.user, action="TRIAL_BALANCE_GENERATED", resource_type="FinancialReport", metadata={"from": start.isoformat(), "to": end.isoformat()})
+        return Response({"from": start, "to": end, "currency": request.facility.currency_code, "rows": rows, "total_debits": str(total_debits), "total_credits": str(total_credits), "balanced": total_debits == total_credits})
+
+
+class IncomeStatementView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"GET": "FINANCE.REPORT.READ"}
+    def get(self, request):
+        from django.utils.dateparse import parse_date
+        start = parse_date(request.query_params.get("from", ""))
+        end = parse_date(request.query_params.get("to", ""))
+        if not start or not end or end < start:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"date_range": "Provide valid from and to dates, with to on or after from."})
+        lines = JournalLine.objects.filter(entry__facility=request.facility, entry__status=JournalEntry.Status.POSTED, entry__entry_date__range=(start, end), account__account_type__in=[ChartOfAccount.AccountType.REVENUE, ChartOfAccount.AccountType.EXPENSE]).select_related("account")
+        totals = {}
+        for line in lines:
+            row = totals.setdefault(str(line.account_id), {"account_code": line.account.code, "account_name": line.account.name, "account_type": line.account.account_type, "debit": Decimal("0.00"), "credit": Decimal("0.00")})
+            row["debit"] += line.debit_amount
+            row["credit"] += line.credit_amount
+        revenue = sum((v["credit"] - v["debit"] for v in totals.values() if v["account_type"] == "REVENUE"), Decimal("0.00"))
+        expenses = sum((v["debit"] - v["credit"] for v in totals.values() if v["account_type"] == "EXPENSE"), Decimal("0.00"))
+        rows = [{**v, "debit": str(v["debit"]), "credit": str(v["credit"])} for v in sorted(totals.values(), key=lambda x:x["account_code"])]
+        AuditEvent.objects.create(facility=request.facility, actor=request.user, action="INCOME_STATEMENT_GENERATED", resource_type="FinancialReport", metadata={"from": start.isoformat(), "to": end.isoformat()})
+        return Response({"from": start, "to": end, "currency": request.facility.currency_code, "revenue": str(revenue), "expenses": str(expenses), "net_surplus_or_deficit": str(revenue-expenses), "rows": rows})
