@@ -532,3 +532,75 @@ class MedicationDispense(models.Model):
     quantity = models.DecimalField(max_digits=16, decimal_places=3)
     dispensed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="medication_dispenses")
     dispensed_at = models.DateTimeField(auto_now_add=True)
+
+
+class Ward(models.Model):
+    class WardType(models.TextChoices):
+        GENERAL = "GENERAL", "General"
+        MATERNITY = "MATERNITY", "Maternity"
+        PAEDIATRIC = "PAEDIATRIC", "Paediatric"
+        SURGICAL = "SURGICAL", "Surgical"
+        ICU = "ICU", "Intensive care"
+        OTHER = "OTHER", "Other"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="wards")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=120)
+    ward_type = models.CharField(max_length=20, choices=WardType.choices, default=WardType.GENERAL)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["facility", "code"], name="uq_ward_facility_code")]
+
+
+class Bed(models.Model):
+    class Status(models.TextChoices):
+        AVAILABLE = "AVAILABLE", "Available"
+        OCCUPIED = "OCCUPIED", "Occupied"
+        MAINTENANCE = "MAINTENANCE", "Maintenance"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="beds")
+    ward = models.ForeignKey(Ward, on_delete=models.PROTECT, related_name="beds")
+    bed_number = models.CharField(max_length=40)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.AVAILABLE)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["ward", "bed_number"], name="uq_bed_ward_number")]
+        indexes = [models.Index(fields=["facility", "ward", "status"])]
+
+
+class Admission(models.Model):
+    class Status(models.TextChoices):
+        ADMITTED = "ADMITTED", "Admitted"
+        DISCHARGED = "DISCHARGED", "Discharged"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="admissions")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="admissions")
+    bed = models.ForeignKey(Bed, on_delete=models.PROTECT, related_name="admissions")
+    admission_number = models.CharField(max_length=64)
+    admitted_at = models.DateTimeField(default=timezone.now)
+    admission_reason = models.TextField()
+    attending_clinician = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="inpatient_admissions")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ADMITTED)
+    discharged_at = models.DateTimeField(null=True, blank=True)
+    discharge_summary = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_admissions")
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["facility", "admission_number"], name="uq_admission_facility_number"),
+            models.UniqueConstraint(fields=["patient"], condition=models.Q(status="ADMITTED"), name="uq_patient_one_active_admission"),
+            models.UniqueConstraint(fields=["bed"], condition=models.Q(status="ADMITTED"), name="uq_bed_one_active_admission"),
+        ]
+        indexes = [models.Index(fields=["facility", "status", "-admitted_at"])]
+
+
+class BedTransfer(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="bed_transfers")
+    admission = models.ForeignKey(Admission, on_delete=models.PROTECT, related_name="transfers")
+    from_bed = models.ForeignKey(Bed, on_delete=models.PROTECT, related_name="transfers_out")
+    to_bed = models.ForeignKey(Bed, on_delete=models.PROTECT, related_name="transfers_in")
+    reason = models.TextField()
+    transferred_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    transferred_at = models.DateTimeField(auto_now_add=True)
