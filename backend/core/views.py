@@ -217,6 +217,9 @@ class LabSpecimenListCreateView(FacilityScopedView, generics.ListCreateAPIView):
         order = serializer.validated_data["order"]
         if order.facility_id != self.request.facility.id or order.status in {LabOrder.Status.CANCELLED, LabOrder.Status.VERIFIED}:
             raise ValidationError({"order": "Order is unavailable for specimen collection."})
+        specimen_type = serializer.validated_data["specimen_type"]
+        if not order.tests.filter(test_definition__specimen_type=specimen_type, status=LabOrderTest.Status.ORDERED).exists():
+            raise ValidationError({"specimen_type": "This specimen type is not required by any outstanding test in the order."})
         obj = serializer.save(facility=self.request.facility, collected_by=self.request.user)
         order.tests.filter(test_definition__specimen_type=obj.specimen_type).update(status=LabOrderTest.Status.COLLECTED)
         remaining = order.tests.exclude(status=LabOrderTest.Status.CANCELLED).exclude(status=LabOrderTest.Status.COLLECTED).count()
@@ -256,8 +259,8 @@ class LabResultListCreateView(FacilityScopedView, generics.ListCreateAPIView):
         specimen = serializer.validated_data.get("specimen")
         if test.order.facility_id != self.request.facility.id or test.status in {LabOrderTest.Status.CANCELLED, LabOrderTest.Status.VERIFIED}:
             raise ValidationError({"order_test": "Test is not available for result entry."})
-        if specimen and (specimen.facility_id != self.request.facility.id or specimen.order_id != test.order_id or specimen.status != LabSpecimen.Status.RECEIVED):
-            raise ValidationError({"specimen": "A received specimen from this order is required."})
+        if specimen and (specimen.facility_id != self.request.facility.id or specimen.order_id != test.order_id or specimen.status != LabSpecimen.Status.RECEIVED or specimen.specimen_type != test.test_definition.specimen_type):
+            raise ValidationError({"specimen": "A received specimen of the required type from this order is required."})
         obj = serializer.save(facility=self.request.facility, entered_by=self.request.user)
         test.status = LabOrderTest.Status.RESULTED
         test.save(update_fields=["status"])
