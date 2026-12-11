@@ -1,4 +1,5 @@
-from django.db.models import Count
+from django.db.models import Count, Q
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -20,34 +21,45 @@ class FacilityScopedView:
 
 class PatientListCreateView(FacilityScopedView, generics.ListCreateAPIView):
     serializer_class = PatientSerializer
-    search_fields = ["medical_record_number", "given_name", "family_name", "phone"]
+    required_permissions_by_method = {"GET": "PATIENT.READ", "POST": "PATIENT.REGISTER"}
     def get_queryset(self):
         qs = Patient.objects.filter(facility=self.request.facility).order_by("family_name", "given_name")
         q = self.request.query_params.get("q")
         if q:
-            from django.db.models import Q
             qs = qs.filter(Q(medical_record_number__icontains=q) | Q(given_name__icontains=q) |
                            Q(family_name__icontains=q) | Q(phone__icontains=q))
         return qs
+    def list(self, request, *args, **kwargs):
+        AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                                  action="PATIENT_LIST_VIEWED", resource_type="Patient",
+                                  metadata={"search_used": bool(request.query_params.get("q"))})
+        return super().list(request, *args, **kwargs)
     def perform_create(self, serializer):
         patient = serializer.save(facility=self.request.facility, created_by=self.request.user)
         AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
-                                  action="PATIENT_CREATED", resource_type="Patient",
-                                  resource_id=str(patient.id))
+                                  action="PATIENT_CREATED", resource_type="Patient", resource_id=str(patient.id))
 
 class PatientDetailView(FacilityScopedView, generics.RetrieveUpdateAPIView):
     serializer_class = PatientSerializer
     http_method_names = ["get", "patch", "head", "options"]
+    required_permissions_by_method = {"GET": "PATIENT.READ", "PATCH": "PATIENT.UPDATE"}
     def get_queryset(self):
         return Patient.objects.filter(facility=self.request.facility)
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        AuditEvent.objects.create(facility=request.facility, actor=request.user,
+                                  action="PATIENT_RECORD_VIEWED", resource_type="Patient",
+                                  resource_id=str(instance.id))
+        serializer = self.get_serializer(instance)
+        return Response(serializer.data)
     def perform_update(self, serializer):
         patient = serializer.save()
         AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
-                                  action="PATIENT_UPDATED", resource_type="Patient",
-                                  resource_id=str(patient.id))
+                                  action="PATIENT_UPDATED", resource_type="Patient", resource_id=str(patient.id))
 
 class AppointmentListCreateView(FacilityScopedView, generics.ListCreateAPIView):
     serializer_class = AppointmentSerializer
+    required_permissions_by_method = {"GET": "APPOINTMENT.READ", "POST": "APPOINTMENT.CREATE"}
     def get_queryset(self):
         return Appointment.objects.filter(facility=self.request.facility).select_related("patient").order_by("starts_at")
     def perform_create(self, serializer):
@@ -61,16 +73,19 @@ class AppointmentListCreateView(FacilityScopedView, generics.ListCreateAPIView):
             raise ValidationError({"department": "Department does not belong to the selected facility."})
         appt = serializer.save(facility=self.request.facility, created_by=self.request.user)
         AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
-                                  action="APPOINTMENT_CREATED", resource_type="Appointment",
-                                  resource_id=str(appt.id))
+                                  action="APPOINTMENT_CREATED", resource_type="Appointment", resource_id=str(appt.id))
 
 class DashboardView(FacilityScopedView, APIView):
+    required_permissions_by_method = {"GET": "DASHBOARD.READ"}
     def get(self, request):
         facility = request.facility
+        AuditEvent.objects.create(facility=facility, actor=request.user,
+                                  action="DASHBOARD_VIEWED", resource_type="Facility",
+                                  resource_id=str(facility.id))
         return Response({
             "facility": {"id": str(facility.id), "name": facility.name, "currency": facility.currency_code},
             "patients_total": Patient.objects.filter(facility=facility).count(),
-            "appointments": Appointment.objects.filter(facility=facility).values("status").annotate(total=Count("id")).order_by("status"),
-            "generated_at": __import__("django.utils.timezone", fromlist=["now"]).now(),
+            "appointments": list(Appointment.objects.filter(facility=facility).values("status").annotate(total=Count("id")).order_by("status")),
+            "generated_at": timezone.now(),
             "note": "Operational counts only; financial statements are sourced from posted accounting journals."
         })
