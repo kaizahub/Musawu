@@ -145,3 +145,73 @@ class AuditEvent(models.Model):
     metadata = models.JSONField(default=dict, blank=True)
     class Meta:
         indexes = [models.Index(fields=["facility", "-occurred_at"]), models.Index(fields=["actor", "-occurred_at"])]
+
+
+class Encounter(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        SIGNED = "SIGNED", "Signed"
+        AMENDED = "AMENDED", "Amended"
+        CANCELLED = "CANCELLED", "Cancelled"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="encounters")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="encounters")
+    clinician = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="clinical_encounters")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    chief_complaint = models.TextField()
+    history_present_illness = models.TextField(blank=True)
+    examination = models.TextField(blank=True)
+    assessment = models.TextField(blank=True)
+    plan = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="signed_encounters")
+    class Meta:
+        indexes = [models.Index(fields=["facility", "-created_at"]), models.Index(fields=["patient", "-created_at"])]
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous and previous.status in {self.Status.SIGNED, self.Status.AMENDED}:
+                raise ValueError("Signed clinical encounters are immutable; create a documented amendment instead.")
+        super().save(*args, **kwargs)
+
+
+class PatientAllergy(models.Model):
+    class Severity(models.TextChoices):
+        MILD = "MILD", "Mild"
+        MODERATE = "MODERATE", "Moderate"
+        SEVERE = "SEVERE", "Severe"
+        UNKNOWN = "UNKNOWN", "Unknown"
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        INACTIVE = "INACTIVE", "Inactive"
+        UNVERIFIED = "UNVERIFIED", "Unverified"
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="patient_allergies")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="allergies")
+    allergen = models.CharField(max_length=180)
+    reaction = models.TextField(blank=True)
+    severity = models.CharField(max_length=20, choices=Severity.choices, default=Severity.UNKNOWN)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNVERIFIED)
+    notes = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_allergies")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "patient", "status"])]
+
+
+class ClinicalObservation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    facility = models.ForeignKey(Facility, on_delete=models.PROTECT, related_name="clinical_observations")
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="clinical_observations")
+    encounter = models.ForeignKey(Encounter, null=True, blank=True, on_delete=models.PROTECT, related_name="observations")
+    code = models.CharField(max_length=40)
+    display_name = models.CharField(max_length=120)
+    value = models.DecimalField(max_digits=12, decimal_places=3)
+    unit = models.CharField(max_length=30, blank=True)
+    observed_at = models.DateTimeField(default=timezone.now)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_observations")
+    notes = models.TextField(blank=True)
+    class Meta:
+        indexes = [models.Index(fields=["facility", "patient", "-observed_at"]), models.Index(fields=["encounter", "code"])]
