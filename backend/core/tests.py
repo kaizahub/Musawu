@@ -6,6 +6,13 @@ from django.urls import reverse, resolve
 from rest_framework.test import APIClient
 from .models import User, Facility, Role, Permission, RolePermission, Membership, Patient, AuditEvent, LabTestDefinition, LabOrder, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense
 
+class DatabaseHealthCheckTests(TestCase):
+    def test_health_endpoint_confirms_database_readiness(self):
+        response = self.client.get("/api/v1/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"status": "ok", "database": "ok"})
+
+
 class FacilityIsolationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="clinicuser", password="Strong-Test-Password-42")
