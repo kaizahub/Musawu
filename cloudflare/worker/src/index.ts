@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  ASSETS: Fetcher;
   BOOTSTRAP_KEY: string;
   ALLOWED_ORIGINS?: string;
 }
@@ -155,6 +156,7 @@ export default {
     const origin=request.headers.get("Origin");
     const allowed=(env.ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean);
     if(origin && !allowed.includes(origin)) return withCors(json({detail:"Origin is not allowed."},403),headers);
+    if (!new URL(request.url).pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try { return withCors(await route(request,env),headers); }
     catch(e) { return withCors(json({detail:"Unexpected API error.",error:String(e)},500),headers); }
   }
