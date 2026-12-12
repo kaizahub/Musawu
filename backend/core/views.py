@@ -77,6 +77,19 @@ class FacilityDocumentExportView(APIView):
         return response
 
 
+class PatientRegisterExportView(FacilityDocumentExportView):
+    dataset = "patients"
+
+
+class InvoiceRegisterExportView(FacilityDocumentExportView):
+    dataset = "invoices"
+
+
+class StaffDirectoryExportView(FacilityDocumentExportView):
+    dataset = "staff"
+
+
+
 from rest_framework.decorators import api_view, permission_classes
 
 @api_view(["GET"])
