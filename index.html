@@ -202,7 +202,7 @@ async function loadApiData(){
  db.admissions=data.admissions.map(a=>({id:a.id,patient:a.patient,patientName:a.patient_name,ward:a.ward_name,bed:a.bed_number,date:String(a.admitted_at||'').slice(0,10),reason:a.admission_reason,status:a.status}));
  db.beds=data.beds.map(b=>({id:b.id,ward:b.ward_name,bed:b.bed_number,occupied:b.status==='OCCUPIED',status:b.status}));
  db.labs=data.labs.map(l=>({id:l.id,patient:l.patient,patientName:l.patient_name,test:(l.tests||[]).map(t=>t.test_name||t.test_definition_name||t.name||'Laboratory test').join(', '),date:String(l.ordered_at||'').slice(0,10),priority:l.priority,status:l.status,result:''}));
- db.stock=data.stock.map(x=>({id:x.item_id||x.id,name:x.item_name||x.name||'Inventory item',category:x.category||'—',batch:x.batch_number||'—',qty:Number(x.quantity||x.balance||0),reorder:Number(x.reorder_level||0)}));
+ db.stock=data.stock.map(x=>({id:x.item_id||x.id,name:x.item||x.item_name||x.name||'Inventory item',category:x.category||'—',batch:x.batch_number||'—',qty:Number(x.quantity||x.balance||0),reorder:Number(x.reorder_level||0)}));
  db.invoices=data.invoices.map(i=>({id:i.invoice_number,apiId:i.id,patient:i.patient,patientName:i.patient_name,date:String(i.created_at||'').slice(0,10),amount:Number(i.subtotal||0),paid:Number(i.paid_total||0),lines:(i.lines||[]).map(l=>({category:l.service_code||'SERVICE',description:l.description,quantity:Number(l.quantity),unitPrice:Number(l.unit_price),lineTotal:Number(l.line_total)})),status:i.status}));
  db.staff=data.staff.map(s=>({id:s.employee_number,name:s.given_name+' '+s.family_name,role:s.designation,dept:s.department||'—',status:s.employment_status||'Active'}));
  db.activity=[];
