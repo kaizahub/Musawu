@@ -265,6 +265,9 @@ async function toggleApiConnection(){
  const username=prompt('API username:');if(!username)return;
  const password=prompt('API password:');if(!password)return;
  try{
+  const healthResponse=await fetch(base+'/api/v1/health/',{headers:{'Accept':'application/json'}});
+  const health=await healthResponse.json().catch(()=>({}));
+  if(!healthResponse.ok||health.status!=='ok'||health.database!=='ok')throw new Error('The API or its PostgreSQL database is not ready. Check the backend deployment and database configuration.');
   const auth=await fetch(base+'/api/v1/auth/token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
   const tokens=await auth.json();if(!auth.ok)throw new Error(tokens.detail||'Login failed.');
   const facilitiesResponse=await fetch(base+'/api/v1/facilities/',{headers:{Authorization:'Bearer '+tokens.access}});
