@@ -1,3 +1,5 @@
+import { handlePlatform } from "./platform-control";
+
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
@@ -113,6 +115,8 @@ async function login(request: Request, env: Env) {
   return json({ access:raw, refresh:null, user:{id:user.id,email:user.email,full_name:user.full_name}, facility:{id:selected.id,name:selected.name,tenant_id:selected.tenant_id,tenant_name:selected.tenant_name}, facilities:memberships.results, expires_at:expires });
 }
 async function route(request: Request, env: Env): Promise<Response> {
+  const platformResponse = await handlePlatform(request, env);
+  if (platformResponse) return platformResponse;
   const url=new URL(request.url), path=url.pathname, method=request.method.toUpperCase();
   if (method==="OPTIONS") return new Response(null,{status:204});
   if (path==="/api/v1/health/" && method==="GET") {
