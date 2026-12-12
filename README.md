@@ -1,75 +1,90 @@
-# Musawu Hospital Management System
+# Musawu — Health Facility Management Platform
 
-Musawu is being developed as a modular hospital information platform for clinics, health centres and hospitals of different sizes. The repository contains a browser demonstration, a PostgreSQL data model and an initial server-side API foundation; it is not yet a production clinical system.
+Musawu is a multi-facility health information system for clinics, health centres and hospitals. The application is designed around authenticated, facility-scoped server records. The browser interface does not contain demo patients, sample transactions or local fallback records.
 
-## Current milestone
+## Current release status
 
-The repository now includes a Django REST Framework API foundation with JWT authentication, facility membership checks, role-based permissions and audit events. The server-side workflows cover patient registration, clinical encounters, allergies, vital signs, laboratory orders/specimens/results, independent result verification, clinician-issued medication orders, pharmacist allergy review, batch stock control, double-entry accounting, journal posting, accounting periods, financial reports, and inpatient wards, beds, admissions, bed transfers and discharge. The inpatient and revenue-cycle workflows are covered by automated tests. The latest verified backend CI run passed 23 tests and applied all seven core migrations using SQLite. PostgreSQL CI validation is now being added; its result must pass before PostgreSQL support can be called verified. These are foundations for further implementation, not a claim of production readiness.
+**Production-only interface; not yet approved for live clinical deployment.**
 
-- Responsive hospital operations dashboard.
-- Synthetic patient directory and registration.
-- Appointment scheduling and status tracking.
-- Clinical encounter documentation (not clinical decision support).
-- Ward, bed, admission, bed-transfer and discharge APIs (backend).
-- Laboratory order and result-note workflow.
-- Pharmacy inventory demonstration.
-- Invoice, payment and refund APIs; the browser billing screen remains a local demonstration.
-- Staff directory, operational summaries and JSON export.
-- Browser-local demo persistence.
+The browser interface now requires an authenticated API session before facility records can be viewed or changed. It does not initialise sample records, persist patient data in browser storage, or silently create simulated records when the API is unavailable.
 
-## Run the browser demonstration
+The Django REST Framework backend includes JWT authentication, facility membership checks, role-based permissions, audit events and API foundations for:
 
-No build tools are required for the initial interface.
+- Patient registration and demographic records.
+- Appointment scheduling and status transitions.
+- Clinical encounters, allergy records and observations.
+- Laboratory test catalogues, orders, specimens and independently verified results.
+- Pharmacy prescriptions, allergy review and dispensing.
+- Inventory items, stock locations, batch receipts, issues, transfers and stock balances.
+- Inpatient wards, beds, admissions, transfers and discharge.
+- Itemised invoices, payments, refunds and insurance workflows.
+- Staff profiles, contracts, shifts, attendance, leave and payroll.
+- Procurement, suppliers, purchase orders and goods receipts.
+- Double-entry accounting, journals, accounting periods and financial statements.
+- Permission-checked PDF, DOCX and XLSX exports for supported datasets.
 
-1. Download or clone this repository.
-2. Open `index.html` in a modern browser.
-3. Explore the sample records and create additional fictional records.
+**Important implementation limitation:** not every backend workflow is yet connected to a complete browser workflow. The interface loads the major facility datasets where the signed-in user's permissions allow it. A module whose API is unavailable or denied must not be treated as an empty or successfully operational module. Clinical document templates in the browser are draft-generation tools; they do not yet persist signed documents to the patient record. Payment recording is an API ledger event, not a payment-gateway integration. These limitations must be closed and tested before live use.
 
-The demo stores its records in the browser's `localStorage`. Use the reset option under Governance & settings to restore the original sample data.
+## Architecture
 
-## Start the backend locally
+- Frontend: responsive HTML/CSS/JavaScript interface in `index.html`.
+- Backend: Django and Django REST Framework under `backend/`.
+- Database: PostgreSQL for shared/production deployments; SQLite is only suitable for local automated tests.
+- Authentication: short-lived JWT access tokens with refresh-token rotation and blacklisting.
+- Tenant boundary: facility membership and `X-Facility-ID` are checked server-side.
+- Audit: sensitive backend actions emit facility-scoped audit events.
 
-The API is under `backend/`. Follow the [API setup guide](backend/README.md) to create a Python environment, install dependencies, apply the committed migrations and run the tests. A local PostgreSQL + API development stack is also provided in `docker-compose.yml`; copy `backend/.env.example` to `backend/.env` first. Do not use the development compose defaults for production.
+## Local development
 
+1. Clone the repository.
+2. Configure the backend using [backend/README.md](backend/README.md).
+3. Create a PostgreSQL database for shared testing.
+4. Set a strong secret key, database URL, allowed hosts, CORS origins and CSRF trusted origins in the backend environment.
+5. Apply committed migrations and initialise permission roles.
+6. Run automated tests.
+7. Serve the frontend over HTTPS and connect it to the API. Do not open the browser interface with real patient data against an unreviewed development server.
+
+Do not use development compose defaults for production. Never commit secrets, database dumps, patient information or production credentials.
 
 ## Clinical documents, reports and printing
 
-The Reports & Insights workspace includes an editable clinical document studio with templates for medical reports, examination forms, sick-leave certificates, referrals, discharge summaries, laboratory reports, fitness-to-work certificates, antenatal reports, immunisation records and patient clinical summaries. Health workers can preview documents, print them or save as PDF through the browser, and download HTML or text copies. The active workspace page can also be printed or downloaded as standalone HTML. Standard dropdowns provide an **Other / write in** field for facility-specific values.
+The Reports & Insights workspace contains editable templates for medical reports, examination forms, sick-leave certificates, referrals, discharge summaries, laboratory reports, fitness-to-work certificates, antenatal reports, immunisation records and patient clinical summaries. Documents can be previewed, printed or saved as PDF through the browser, and downloaded as HTML or text.
 
-**Important:** the browser document studio is currently a draft-generation utility. It does not save generated documents to the backend, attach them to patient records or apply a verified digital signature. Clinical documents must be reviewed and signed by an authorised professional. Existing authenticated backend PDF/DOCX/XLSX exports cover supported patient, invoice and staff datasets only. See [Reporting and printing guide](docs/REPORTING_AND_PRINTING.md).
+These are draft documents only. They are not yet persisted in the backend, attached to patient records, digitally signed or protected by server-side document versioning. A qualified professional must verify and authorise every clinical statement before use. See [docs/REPORTING_AND_PRINTING.md](docs/REPORTING_AND_PRINTING.md).
 
-## Safety and privacy
+## Security, privacy and clinical governance
 
-**This is an early development system, not a production hospital information system.**
+**Do not deploy this repository for live patient care until all release gates below are completed.** A production-only interface does not itself make the application production-ready.
 
-- All seeded records are fictional.
-- Do not enter real patient, staff, clinical or financial information.
-- The new API foundation provides JWT authentication and facility membership checks, but production-grade MFA, full permission administration, encryption/key management, backup/restore, hardened audit immutability and independent security review are still outstanding.
-- Clinical records and prescriptions are created by authorised professionals; Musawu does not autonomously diagnose, triage, prescribe or interpret laboratory results. The current workflows are not a substitute for validated clinical protocols, professional judgement or regulatory approval.
-- The browser payment screen is a local demonstration and does not process money. The backend billing API records payment events but is not connected to a payment gateway or automatic general-ledger posting.
+Outstanding release gates include:
 
-## Repository structure
+- PostgreSQL CI and production migration verification.
+- Complete API/UI workflows with permission-aware navigation and error states.
+- MFA and privileged-account security review.
+- Encryption/key-management review and secure private file storage.
+- Tamper-evident audit review, access/export audit coverage and retention policy.
+- Tested backup restoration, disaster recovery and incident response.
+- Independent penetration testing and remediation of critical/high findings.
+- Clinical workflow review, clinical safety testing and formal user acceptance.
+- Ugandan privacy, health-record, professional and facility regulatory review.
+- Operational monitoring, support ownership, staff training and rollback procedures.
 
-```
-Musawu/
-├── index.html
-├── database/
-│   └── schema.sql
-├── docs/
-│   └── PRODUCTION_ROADMAP.md
-└── README.md
-```
+Musawu must not autonomously diagnose, triage, prescribe or interpret laboratory results. Clinical decisions remain the responsibility of qualified health professionals using approved facility protocols.
 
 ## Development principles
 
-1. Patient safety and privacy before feature breadth.
-2. Least-privilege access and auditable actions.
-3. Explicit facility/tenant boundaries.
-4. Validated workflows with clear ownership and status transitions.
-5. Interoperability through documented, versioned interfaces.
-6. Automated tests, migrations, backups and operational monitoring.
-7. No AI-generated clinical recommendation in production without clinical governance, validation, monitoring and appropriate regulatory review.
+1. No fictional records or browser-only persistence in the production interface.
+2. No silent local fallback when an API request fails.
+3. Facility isolation and least-privilege permissions enforced server-side.
+4. Every clinically or financially significant action must be auditable.
+5. Signed clinical records must be protected from silent modification.
+6. No payment success claim without verified payment-provider confirmation.
+7. No production release without automated tests, clinical acceptance and security review.
 
-## Next engineering milestones
+## Key project documentation
 
-See [API setup guide](backend/README.md), [Production roadmap](docs/PRODUCTION_ROADMAP.md), [finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md), [base database schema](database/schema.sql), and [enterprise finance migration](database/migrations/20261211_001_enterprise_finance_analytics.sql).
+- [API setup and endpoint guide](backend/README.md)
+- [Production roadmap](docs/PRODUCTION_ROADMAP.md)
+- [Reporting and printing](docs/REPORTING_AND_PRINTING.md)
+- [Finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md)
+- [Database schema](database/schema.sql)
