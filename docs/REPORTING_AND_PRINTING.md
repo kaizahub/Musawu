@@ -52,3 +52,15 @@ Standard dropdowns include an **Other / write in** option with a companion text 
 ## Current limitations
 
 This release adds the browser document studio and workspace print/download actions. It does not by itself make Musawu production-ready or establish compliance with Ugandan health, privacy or professional requirements. Use synthetic data in development and staging.
+
+## Itemised patient billing
+
+The billing workspace supports itemised invoices rather than a single unexplained amount. Staff can add multiple charge lines to one patient invoice and classify each line as consultation, medicine/drug, laboratory test, procedure, bed/admission, medical supplies, imaging or other. Each line records its description, quantity and unit price; the line total and invoice grand total are calculated from quantity multiplied by unit price.
+
+For medicine charges, staff should record the medicine name, strength, dosage form and quantity supplied (and any locally required batch/dispensing reference in the description or linked dispensing record). This makes the patient's bill readable and supports reconciliation with pharmacy dispensing. Billing is not a substitute for a prescription or a dispensing record.
+
+Invoices created through the connected API send the item descriptions, service category, quantity and unit price to the facility-scoped invoice endpoint, then issue the invoice through the existing issue workflow. The existing API stores invoice lines and calculates their line totals server-side. The invoice detail action produces a printable itemised bill with category, description, quantity, unit price, line total, total charges, payments received and balance due.
+
+The browser demo contains synthetic sample invoices with separate consultation, medicine and laboratory/procedure lines. These are examples only and must not be treated as a facility price list. Each facility must configure its own approved service catalogue and prices.
+
+Current scope note: medicine charges are itemised on the invoice, but the browser invoice editor does not itself dispense stock or decrement pharmacy batches. A production pharmacy-to-billing workflow must create the invoice charge from a verified dispense transaction, link the exact product/batch/expiry and quantity, prevent double charging, and reconcile returns, reversals and refunds. Do not rely on manually typed medicine charges as proof that a medicine was dispensed.
