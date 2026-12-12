@@ -1,7 +1,10 @@
 import { copyFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-const source = resolve("../../index.html");
-const destination = resolve("public/index.html");
+import { fileURLToPath } from "node:url";
+const scriptDirectory = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(scriptDirectory, "../../..");
+const source = resolve(repositoryRoot, "index.html");
+const destination = resolve(scriptDirectory, "../public/index.html");
 await mkdir(dirname(destination), { recursive: true });
 await copyFile(source, destination);
 console.log("Synced repository index.html to Cloudflare Worker static assets.");
