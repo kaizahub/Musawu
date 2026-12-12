@@ -41,6 +41,9 @@ jobs:
         run: |
           python -c "from pathlib import Path; import re; source=Path('index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>', source, re.S); assert scripts, 'No inline application script found'; Path('/tmp/musawu-inline.js').write_text('\\n'.join(scripts), encoding='utf-8')"
           node --check /tmp/musawu-inline.js
+      - name: Reject browser demo data and persistence
+        run: |
+          python -c "from pathlib import Path; source=Path('index.html').read_text(encoding='utf-8'); forbidden=('localStorage','musawu_demo_v1','DEMO ENVIRONMENT','SYNTHETIC_DATA','Amina Nansubuga','Peter Okello'); found=[item for item in forbidden if item in source]; assert not found, f'Production interface contains forbidden demo code: {found}'"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
