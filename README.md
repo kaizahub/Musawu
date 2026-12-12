@@ -43,7 +43,7 @@ The repository now includes a first Cloudflare Worker application under `cloudfl
 - Audit event for patient registration.
 - A secure frontend sign-in dialog; no API URL or GitHub URL is requested from the user.
 
-This is an initial backend foundation, **not a completed hospital backend**. Appointment, clinical, inpatient, laboratory, pharmacy/inventory, billing, finance, HR and reporting endpoints remain unimplemented and return HTTP 501 rather than pretending to be operational. Do not use real patient records or live clinical operations yet. Follow [Cloudflare deployment instructions](cloudflare/worker/README.md).
+This is an initial backend foundation, **not a completed hospital backend**. Appointment, clinical, inpatient, laboratory, pharmacy/inventory, billing, finance, HR and reporting endpoints remain unimplemented and return HTTP 501 rather than pretending to be operational. Do not use real patient records or live clinical operations yet. Follow the [step-by-step Cloudflare deployment guide](cloudflare/worker/DEPLOYMENT.md) and the [Worker API reference](cloudflare/worker/README.md).
 
 ## Legacy implementation retained during migration
 
