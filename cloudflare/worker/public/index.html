@@ -26,6 +26,7 @@
  .report-preview *{color:#111!important;box-shadow:none!important}
 }
 
+.modalback.show{display:flex}.modalback{z-index:1000}
 </style>
 </head>
 <body>
@@ -49,10 +50,10 @@
  <button class="navbtn" data-page="reports"><span class="ico">▥</span>Reports & insights</button>
  <button class="navbtn" data-page="settings"><span class="ico">⚙</span>Governance & settings</button>
  </div>
- <div class="sidefoot">Secure facility workspace<br>Cloudflare API deployment required</div>
+ <div class="sidefoot">Secure facility workspace<br>Sign in to load authorised facility data</div>
 </aside>
 <main class="main">
-<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()" title="Cloudflare Worker API and D1 database are not deployed yet">Cloudflare setup pending</button><span class="env" id="environmentBadge" title="Live facility data is unavailable until Cloudflare services are deployed">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar" title="Musawu workspace">MS</div></div></header>
+<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()" title="Connect securely to the Musawu Cloudflare service">Connect / sign in</button><span class="env" id="environmentBadge" title="Live facility data is unavailable until Cloudflare services are deployed">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar" title="Musawu workspace">MS</div></div></header>
 <div class="content">
 <section class="section active" id="page-dashboard">
  <div class="pagehead"><div><div class="eyebrow">Hospital command centre</div><h1>Good day, Administrator</h1><p class="sub">A live operational snapshot of your facility.</p></div><div class="actions"><button class="btn" onclick="exportData()">Export data</button><button class="btn primary" onclick="openPatientModal()">＋ Register patient</button></div></div>
@@ -163,6 +164,7 @@
  <div class="panel" style="margin-top:16px"><h3>Production readiness gates</h3><p class="muted small">Before real clinical use, Musawu requires a secured backend, role-based access control, audit trails, encryption, tested backups and recovery, privacy/legal review for the deployment jurisdiction, clinical governance, interoperability testing, penetration testing and formal user acceptance testing.</p></div>
 </section>
 </div></main></div>
+<div class="modalback" id="authBack" role="dialog" aria-modal="true" aria-labelledby="authTitle"><div class="modal"><div class="modalhead"><h2 id="authTitle">Secure facility sign-in</h2><button class="close" type="button" onclick="closeAuthDialog()">✕</button></div><form onsubmit="submitCloudflareLogin(event)"><div class="formgrid"><div class="field"><label for="authEmail">Email address</label><input id="authEmail" type="email" autocomplete="username" required maxlength="254"></div><div class="field"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" required minlength="12"></div></div><p class="muted small" id="authError" role="alert"></p><div class="modalfoot"><button class="btn" type="button" onclick="closeAuthDialog()">Cancel</button><button class="btn primary" id="authSubmit" type="submit">Sign in securely</button></div></form></div></div>
 <div class="modalback" id="modalBack" role="dialog" aria-modal="true"><div class="modal"><div class="modalhead"><h2 id="modalTitle">New record</h2><button class="close" onclick="closeModal()">✕</button></div><form id="modalForm"><div class="formgrid" id="modalFields"></div><div class="modalfoot"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" type="submit">Save record</button></div></form></div></div>
 <script>
 const today=new Date().toISOString().slice(0,10);
@@ -264,8 +266,24 @@ installFreeTextAlternatives();
 if(window.MutationObserver){const selectObserver=new MutationObserver(()=>installFreeTextAlternatives());selectObserver.observe(document.body,{childList:true,subtree:true});}
 
 async function toggleApiConnection(){
- if(apiSession){apiSession=null;db=emptyFacilityData();$('environmentBadge').textContent='NOT CONNECTED';$('connectionState').textContent='NOT CONNECTED';$('apiConnectBtn').textContent='Cloudflare setup pending';$('sidebar').querySelector('.sidefoot').innerHTML='Secure facility workspace<br>Cloudflare API deployment required';renderAll();return;}
- alert('Musawu is being migrated to its Cloudflare-only architecture. The Cloudflare Worker API and D1 database have not yet been deployed and connected. You do not need to enter an API URL, GitHub URL, username or password here. Once the Worker authentication and database services are deployed, this button will connect you securely.');
+ if(apiSession){
+  try{await fetch(location.origin+'/api/v1/auth/logout/',{method:'POST',headers:{Authorization:'Bearer '+apiSession.access}})}catch(e){}
+  apiSession=null;db=emptyFacilityData();$('environmentBadge').textContent='NOT CONNECTED';$('connectionState').textContent='NOT CONNECTED';$('apiConnectBtn').textContent='Connect / sign in';$('sidebar').querySelector('.sidefoot').innerHTML='Secure facility workspace<br>Sign in to load authorised data';renderAll();return;
+ }
+ openAuthDialog();
+}
+function openAuthDialog(){const back=$('authBack');if(!back){alert('Sign-in panel is unavailable. Reload the page.');return;}back.classList.add('show');$('authError').textContent='';$('authEmail').focus()}
+function closeAuthDialog(){$('authBack').classList.remove('show')}
+async function submitCloudflareLogin(event){
+ event.preventDefault();const button=$('authSubmit');button.disabled=true;button.textContent='Connecting…';$('authError').textContent='';
+ try{
+  const health=await fetch(location.origin+'/api/v1/health/',{cache:'no-store'});const status=await health.json().catch(()=>({}));
+  if(!health.ok||status.status!=='ok')throw new Error('Musawu API or D1 database is not ready. Please contact the system administrator.');
+  const response=await fetch(location.origin+'/api/v1/auth/token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('authEmail').value.trim(),password:$('authPassword').value})});
+  const tokens=await response.json().catch(()=>({}));if(!response.ok)throw new Error(tokens.detail||'Sign-in failed.');
+  apiSession={...tokens,baseUrl:location.origin};closeAuthDialog();$('authPassword').value='';await loadApiData();
+ }catch(error){apiSession=null;$('authError').textContent=error.message||'Unable to connect.'}
+ finally{button.disabled=false;button.textContent='Sign in securely'}
 }
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
