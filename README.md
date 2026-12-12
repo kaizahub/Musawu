@@ -33,14 +33,24 @@ The approved forward architecture is Cloudflare-native: Workers for the API and 
 
 The Django/PostgreSQL implementation described below is the legacy implementation being transitioned. It is not the target production runtime for the Cloudflare-only direction. Do not deploy a new Django server, apply Django migrations to D1, or delete existing data during this transition. The D1 schema is a foundation; it is not evidence that the Cloudflare Worker, live database, authentication or workflows have already been deployed.
 
-## Architecture
+## Current Cloudflare implementation
 
-- Frontend: responsive HTML/CSS/JavaScript interface in `index.html`.
-- Backend: Django and Django REST Framework under `backend/`.
-- Database: PostgreSQL for shared/production deployments; SQLite is only suitable for local automated tests.
-- Authentication: short-lived JWT access tokens with refresh-token rotation and blacklisting.
-- Tenant boundary: facility membership and `X-Facility-ID` are checked server-side.
-- Audit: sensitive backend actions emit facility-scoped audit events.
+The repository now includes a first Cloudflare Worker application under `cloudflare/worker/`. It serves the frontend and API from one origin, binds to the existing `musawu-db` D1 database, and includes:
+- D1 health check.
+- Secret-protected initial tenant/facility/owner bootstrap.
+- PBKDF2 password hashing and opaque, hashed bearer sessions.
+- Facility membership selection and facility-scoped patient list/registration.
+- Audit event for patient registration.
+- A secure frontend sign-in dialog; no API URL or GitHub URL is requested from the user.
+
+This is an initial backend foundation, **not a completed hospital backend**. Appointment, clinical, inpatient, laboratory, pharmacy/inventory, billing, finance, HR and reporting endpoints remain unimplemented and return HTTP 501 rather than pretending to be operational. Do not use real patient records or live clinical operations yet. Follow [Cloudflare deployment instructions](cloudflare/worker/README.md).
+
+## Legacy implementation retained during migration
+
+- Legacy frontend/backend history: Django and Django REST Framework under `backend/`.
+- Legacy database: PostgreSQL migrations under `backend/core/migrations/`.
+- Cloudflare target database: D1 migration under `cloudflare/migrations/`.
+- Existing legacy source and data must be retained until export, mapping, reconciliation and rollback are verified.
 
 ## Local development
 
@@ -66,7 +76,7 @@ These are draft documents only. They are not yet persisted in the backend, attac
 
 Outstanding release gates include:
 
-- PostgreSQL CI and production migration verification.
+- Complete Cloudflare Worker module workflows and D1 migration verification.
 - Complete API/UI workflows with permission-aware navigation and error states.
 - MFA and privileged-account security review.
 - Encryption/key-management review and secure private file storage.
