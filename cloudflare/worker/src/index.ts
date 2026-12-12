@@ -138,7 +138,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if(path==="/api/v1/patients/" && method==="POST") {
     const b=await body(request), given=text(b.given_name,100), family=text(b.family_name,100);
     if(!given||!family) return json({detail:"given_name and family_name are required."},400);
-    const patientId=id(), timestamp=now(), patientNumber=text(b.patient_number,40)||("P-"+Date.now().toString(36).toUpperCase());
+    const patientId=id(), timestamp=now(), patientNumber=text(b.patient_number,40)||text(b.medical_record_number,40)||("P-"+Date.now().toString(36).toUpperCase());
     try {
       await env.DB.prepare(`INSERT INTO patients (id,tenant_id,facility_id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status,created_at,updated_at,created_by)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE',?,?,?)`).bind(patientId,session.tenantId,session.facilityId,patientNumber,given,text(b.middle_name,100)||null,family,text(b.date_of_birth,10)||null,(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,text(b.phone,40)||null,text(b.email,254)||null,text(b.blood_group,10)||null,timestamp,timestamp,session.userId).run();
