@@ -19,7 +19,7 @@
  .sidebar,.topbar,.pagehead,.report-form-panel,.report-tools,.btn,.global-doc-actions,.notice,.sidefoot{display:none!important}
  .app,.main,.content{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
  .section{display:none!important}
- #page-reports{display:block!important}
+ .section.active{display:block!important}
  #reportPreview{display:block!important;border:0!important;padding:0!important;min-height:0!important;overflow:visible!important}
  #reportPreview .report-document{display:block!important}
  .report-preview{border:0!important;padding:0!important;min-height:0!important}
@@ -224,6 +224,19 @@ async function loadApiData(){
  $('sidebar').querySelector('.sidefoot').innerHTML='Connected facility<br>'+esc(apiSession.facility.name)+'<br>Live API data for patients, appointments, billing and staff.';
  
 /* Universal workspace print and download */
+
+function installFreeTextAlternatives(root=document){
+ root.querySelectorAll('select').forEach((select,index)=>{
+  if(select.closest('.report-fields')||select.dataset.freeTextReady==='1')return;
+  select.dataset.freeTextReady='1';
+  const option=document.createElement('option');option.value='__free_text__';option.textContent='Other / write in';select.appendChild(option);
+  const input=document.createElement('input');input.type='text';input.className='free-text-choice';input.placeholder='Enter your own value';input.hidden=true;input.style.cssText='display:none;margin-top:6px;width:100%;padding:9px;border:1px solid var(--line);border-radius:7px';
+  const base=select.name||select.id||('choice_'+index);input.name=base+'_other';input.setAttribute('aria-label','Other value for '+base);
+  select.insertAdjacentElement('afterend',input);
+  select.addEventListener('change',()=>{input.hidden=select.value!=='__free_text__';input.style.display=input.hidden?'none':'block';if(!input.hidden)input.focus()});
+ });
+}
+
 function activeWorkspaceSection(){return document.querySelector('.section.active')||document.getElementById('page-dashboard')}
 function printWorkspace(){window.print()}
 function downloadCurrentView(){
@@ -253,6 +266,7 @@ function printClinicalReport(){if(!document.querySelector('#reportPreview .repor
 function downloadClinicalReport(format){if(!document.querySelector('#reportPreview .report-document'))buildClinicalReport();const node=document.querySelector('#reportPreview .report-document');if(!node)return;const title='musawu-clinical-report-'+new Date().toISOString().slice(0,10);let blob,name;if(format==='txt'){blob=new Blob([node.innerText],{type:'text/plain;charset=utf-8'});name=title+'.txt'}else{const styles=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n');blob=new Blob(['<!doctype html><html><head><meta charset="utf-8"><style>'+styles+'</style></head><body>'+node.outerHTML+'</body></html>'],{type:'text/html;charset=utf-8'});name=title+'.html'}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function clearClinicalReport(){document.querySelectorAll('.report-fields input,.report-fields textarea').forEach(x=>x.value='');document.querySelectorAll('.report-fields select').forEach(x=>x.selectedIndex=0);['reportTemplate','reportSex','reportDepartment'].forEach(id=>{const e=document.getElementById(id);if(e)e.dispatchEvent(new Event('change'))});document.getElementById('reportPreview').innerHTML='<div class="muted small">Your document preview will appear here.</div>'}
 
+installFreeTextAlternatives();
 renderAll();
 }
 async function toggleApiConnection(){
@@ -302,7 +316,7 @@ function renderBilling(){let total=db.invoices.reduce((s,i)=>s+i.amount,0),paid=
 function renderStaff(){$('staffRows').innerHTML=db.staff.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+esc(s.id)+'</td><td>'+esc(s.role)+'</td><td>'+esc(s.dept)+'</td><td>'+pill(s.status)+'</td></tr>').join('')}
 function renderReports(){let counts={};db.patients.forEach(p=>counts[p.created]=(counts[p.created]||0)+1);let vals=Object.entries(counts).slice(-7),max=Math.max(1,...vals.map(x=>x[1]));$('registrationBars').innerHTML=vals.map(([d,n])=>'<div class="barrow"><span>'+esc(d)+'</span><div class="bar"><i style="width:'+(n/max*100)+'%"></i></div><b>'+n+'</b></div>').join('')||'<p class="muted small">No data yet</p>';$('serviceSnapshot').innerHTML=[['Patients',db.patients.length],['Appointments',db.appointments.length],['Encounters',db.encounters.length],['Lab orders',db.labs.length],['Active admissions',db.admissions.filter(a=>a.status==='Admitted').length],['Staff records',db.staff.length]].map(([k,v])=>'<div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span class="muted">'+k+'</span><b>'+v+'</b></div>').join('')}
 function renderAll(){renderDashboard();renderPatients();renderAppointments();renderEncounters();renderAdmissions();renderLabs();renderStock();renderBilling();renderStaff();renderReports()}
-function openModal(title,fields,callback){$('modalTitle').textContent=title;$('modalFields').innerHTML=fields.map(f=>'<div class="field '+(f.full?'full':'')+'"><label>'+esc(f.label)+(f.required?' *':'')+'</label>'+(f.options?'<select name="'+f.name+'" '+(f.required?'required':'')+'>'+f.options.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.label)+'</option>').join('')+'</select>':f.area?'<textarea name="'+f.name+'" '+(f.required?'required':'')+'></textarea>':'<input name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.required?'required':'')+' '+(f.placeholder?'placeholder="'+esc(f.placeholder)+'"':'')+' '+(f.min?'min="'+f.min+'"':'')+'>')+'</div>').join('');$('modalBack').classList.add('show');$('modalForm').onsubmit=e=>{e.preventDefault();let data=Object.fromEntries(new FormData(e.target));Promise.resolve(callback(data)).then(()=>{closeModal();if(!apiSession)persist()}).catch(error=>alert(error.message))}}
+function openModal(title,fields,callback){$('modalTitle').textContent=title;$('modalFields').innerHTML=fields.map(f=>'<div class="field '+(f.full?'full':'')+'"><label>'+esc(f.label)+(f.required?' *':'')+'</label>'+(f.options?'<select name="'+f.name+'" '+(f.required?'required':'')+'>'+f.options.map(o=>'<option value="'+esc(o.value)+'">'+esc(o.label)+'</option>').join('')+'</select>':f.area?'<textarea name="'+f.name+'" '+(f.required?'required':'')+'></textarea>':'<input name="'+f.name+'" type="'+(f.type||'text')+'" '+(f.required?'required':'')+' '+(f.placeholder?'placeholder="'+esc(f.placeholder)+'"':'')+' '+(f.min?'min="'+f.min+'"':'')+'>')+'</div>').join('');installFreeTextAlternatives($('modalFields'));$('modalBack').classList.add('show');$('modalForm').onsubmit=e=>{e.preventDefault();let data=Object.fromEntries(new FormData(e.target));Promise.resolve(callback(data)).then(()=>{closeModal();if(!apiSession)persist()}).catch(error=>alert(error.message))}}
 function closeModal(){$('modalBack').classList.remove('show')}
 function patientOptions(){return db.patients.map(p=>({value:p.id,label:p.id+' — '+p.name}))}
 function openPatientModal(){openModal('Register patient',[{name:'mrn',label:'Medical record number',required:true},{name:'name',label:'Full name',required:true},{name:'sex',label:'Sex',required:true,options:['Female','Male','Intersex','Unknown','Not recorded'].map(x=>({value:x,label:x}))},{name:'dob',label:'Date of birth',type:'date'},{name:'phone',label:'Phone number'},{name:'blood',label:'Blood group',options:['Unknown','A+','A-','B+','B-','AB+','AB-','O+','O-'].map(x=>({value:x,label:x}))}],async d=>{if(apiSession){const parts=d.name.trim().split(/\s+/);await apiRequest('/api/v1/patients/',{method:'POST',body:JSON.stringify({medical_record_number:d.mrn,given_name:parts.shift(),family_name:parts.join(' ')||'Unknown',sex_at_registration:({'Female':'FEMALE','Male':'MALE','Intersex':'INTERSEX','Unknown':'UNKNOWN','Not recorded':'NOT_RECORDED'}[d.sex]||'UNKNOWN'),date_of_birth:d.dob||null,phone:d.phone||''})});await loadApiData();return;}let id=d.mrn||'MSW-'+String(Math.max(0,...db.patients.map(p=>Number(p.id.split('-')[1])||0))+1).padStart(4,'0');db.patients.push({id,...d,status:'Active',created:today});log('Registered demo patient '+d.name+' ('+id+').')})}
