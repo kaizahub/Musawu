@@ -1,0 +1,35 @@
+name: Cloudflare Worker checks
+
+on:
+  push:
+    paths:
+      - "cloudflare/**"
+      - "index.html"
+      - ".github/workflows/cloudflare-worker-ci.yml"
+  pull_request:
+    paths:
+      - "cloudflare/**"
+      - "index.html"
+      - ".github/workflows/cloudflare-worker-ci.yml"
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker dependencies
+        working-directory: cloudflare/worker
+        run: npm install
+      - name: Check TypeScript
+        working-directory: cloudflare/worker
+        run: npm run typecheck
+      - name: Check frontend script syntax
+        run: |
+          python -c "from pathlib import Path; import re; s=Path('index.html').read_text(encoding='utf-8'); x=re.findall(r'<script>(.*?)</script>',s,re.S); Path('/tmp/musawu.js').write_text('\\n'.join(x),encoding='utf-8')"
+          node --check /tmp/musawu.js
+      - name: Verify frontend sync script
+        working-directory: cloudflare/worker
+        run: npm run sync:frontend && test -s public/index.html
