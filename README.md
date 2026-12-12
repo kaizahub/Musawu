@@ -4,7 +4,9 @@ Musawu is a multi-facility health information system for clinics, health centres
 
 ## Current release status
 
-**Production-only interface; not yet approved for live clinical deployment.**
+**Production-only interface; backend/database deployment and live clinical release are not yet complete.**
+
+The repository contains Django backend code and committed PostgreSQL migrations, but that does not mean a live PostgreSQL database or hosted API has already been provisioned. The frontend requires the deployed API URL, database readiness, authentication and an active facility membership. See [Database schema and connection](docs/DATABASE_SCHEMA.md).
 
 The browser interface now requires an authenticated API session before facility records can be viewed or changed. It does not initialise sample records, persist patient data in browser storage, or silently create simulated records when the API is unavailable.
 
@@ -87,4 +89,5 @@ Musawu must not autonomously diagnose, triage, prescribe or interpret laboratory
 - [Production roadmap](docs/PRODUCTION_ROADMAP.md)
 - [Reporting and printing](docs/REPORTING_AND_PRINTING.md)
 - [Finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md)
-- [Database schema](database/schema.sql)
+- [Database schema and connection guide](docs/DATABASE_SCHEMA.md)
+- [Legacy SQL warning](database/schema.sql) (not executable; do not apply)
