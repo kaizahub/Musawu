@@ -49,10 +49,10 @@
  <button class="navbtn" data-page="reports"><span class="ico">▥</span>Reports & insights</button>
  <button class="navbtn" data-page="settings"><span class="ico">⚙</span>Governance & settings</button>
  </div>
- <div class="sidefoot">Secure facility workspace<br>Live server connection required</div>
+ <div class="sidefoot">Secure facility workspace<br>Cloudflare API deployment required</div>
 </aside>
 <main class="main">
-<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()">Connect API</button><span class="env" id="environmentBadge">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar">MA</div></div></header>
+<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()">Cloudflare setup pending</button><span class="env" id="environmentBadge">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar">MA</div></div></header>
 <div class="content">
 <section class="section active" id="page-dashboard">
  <div class="pagehead"><div><div class="eyebrow">Hospital command centre</div><h1>Good day, Administrator</h1><p class="sub">A live operational snapshot of your facility.</p></div><div class="actions"><button class="btn" onclick="exportData()">Export data</button><button class="btn primary" onclick="openPatientModal()">＋ Register patient</button></div></div>
@@ -259,25 +259,8 @@ installFreeTextAlternatives();
 if(window.MutationObserver){const selectObserver=new MutationObserver(()=>installFreeTextAlternatives());selectObserver.observe(document.body,{childList:true,subtree:true});}
 
 async function toggleApiConnection(){
- if(apiSession){apiSession=null;db=emptyFacilityData();$('environmentBadge').textContent='NOT CONNECTED';$('connectionState').textContent='NOT CONNECTED';$('apiConnectBtn').textContent='Connect / sign in';$('sidebar').querySelector('.sidefoot').innerHTML='Secure facility workspace<br>Live server connection required';renderAll();return;}
- const base=(prompt('Enter the backend API base URL (for example https://your-api.example.com):','')||'').trim().replace(/\/+$/,'');
- if(!base)return;
- const username=prompt('API username:');if(!username)return;
- const password=prompt('API password:');if(!password)return;
- try{
-  const healthResponse=await fetch(base+'/api/v1/health/',{headers:{'Accept':'application/json'}});
-  const health=await healthResponse.json().catch(()=>({}));
-  if(!healthResponse.ok||health.status!=='ok'||health.database!=='ok')throw new Error('The API or its PostgreSQL database is not ready. Check the backend deployment and database configuration.');
-  const auth=await fetch(base+'/api/v1/auth/token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
-  const tokens=await auth.json();if(!auth.ok)throw new Error(tokens.detail||'Login failed.');
-  const facilitiesResponse=await fetch(base+'/api/v1/facilities/',{headers:{Authorization:'Bearer '+tokens.access}});
-  const facilities=await facilitiesResponse.json();if(!facilitiesResponse.ok)throw new Error('Could not load your facilities.');
-  if(!facilities.length)throw new Error('This account has no active facility membership.');
-  let facility=facilities[0];
-  if(facilities.length>1){const choice=prompt('Enter the facility code to connect:\n'+facilities.map(f=>f.code+' — '+f.name).join('\n'),facility.code);facility=facilities.find(f=>f.code===choice);if(!facility)throw new Error('Facility code was not found.');}
-  apiSession={baseUrl:base,access:tokens.access,refresh:tokens.refresh,facility};
-  await loadApiData();
- }catch(error){apiSession=null;alert('Connection failed: '+error.message);}
+ if(apiSession){apiSession=null;db=emptyFacilityData();$('environmentBadge').textContent='NOT CONNECTED';$('connectionState').textContent='NOT CONNECTED';$('apiConnectBtn').textContent='Cloudflare setup pending';$('sidebar').querySelector('.sidefoot').innerHTML='Secure facility workspace<br>Cloudflare API deployment required';renderAll();return;}
+ alert('Musawu is being migrated to its Cloudflare-only architecture. The Cloudflare Worker API and D1 database have not yet been deployed and connected. You do not need to enter an API URL, GitHub URL, username or password here. Once the Worker authentication and database services are deployed, this button will connect you securely.');
 }
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
