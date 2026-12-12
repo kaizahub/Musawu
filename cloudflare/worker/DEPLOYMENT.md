@@ -1,113 +1,121 @@
 # Deploy Musawu on Cloudflare
 
-This guide deploys the frontend and initial API from one Cloudflare Worker origin. The browser therefore uses a same-origin `/api/v1` path; users do not enter an API URL or GitHub URL.
+Musawu uses one Cloudflare Worker origin for the public site, hospital workspace, Master Super Admin portal and API. No API URL is entered into the application.
 
-## 1. Confirm the D1 database
+## Current application routes
 
-In Cloudflare Dashboard, open **Storage & Databases → D1 SQL Database → musawu-db → Settings** and copy the database UUID.
+- `/` — public Musawu landing page.
+- `/master.html` — separate platform administration portal.
+- `/facility.html` — hospital workspace (the existing facility interface).
+- `/api/v1/platform/*` — platform identity, tenant provisioning and delegated platform administration.
+- `/api/v1/*` — hospital API.
 
-Before running migrations, inspect the database in the D1 Console:
+## 1. Confirm and protect D1
+
+The configured database is `musawu-db`. Before applying migrations, open **Cloudflare Dashboard → Storage & Databases → D1 → musawu-db → Console** and inspect:
 
 ```sql
 SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;
+SELECT COUNT(*) AS tenant_count FROM tenants;
+SELECT COUNT(*) AS user_count FROM users;
 ```
 
-If you previously ran the example SQL and created a `departments` table, inspect it before proceeding:
+If the initial `tenants` table does not exist, the second query will fail; that is expected for a new database. If you already have tables or records, take a D1 backup and inspect them before proceeding. Never drop or replace existing data to make a migration pass.
 
-```sql
-PRAGMA table_info(departments);
-SELECT * FROM departments LIMIT 20;
-```
+## 2. Prepare the project on Windows
 
-Do not drop, overwrite or rename existing tables without checking whether they contain data. If the database contains test tables or records, take a backup and reconcile them before applying the Musawu migration. The initial migration is not a data-import script.
-
-## 2. Prepare the Worker on your Windows PC
-
-Pull the latest `main` branch, open PowerShell, then run:
+Pull the latest `main` branch and run:
 
 ```powershell
-cd path\to\Musawu\cloudflare\worker
+cd E:\Musawu\cloudflare\worker
 npm install
 ```
 
-Open `wrangler.toml` and replace:
+The repository already contains the D1 database UUID in `wrangler.toml`; do not replace it unless your Cloudflare account shows a different database.
 
-```toml
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
-```
+## 3. Apply migrations
 
-with the actual UUID copied from D1 Settings. Keep the database name as `musawu-db` and the binding name as `DB`.
-
-## 3. Apply the D1 migration
-
-After confirming the database is empty or its existing contents have been safely reconciled:
+After verifying the database and backing up any existing data, run:
 
 ```powershell
 npm run db:migrate:remote
 ```
 
-Check the migration result in the terminal and verify that the tables appear in the D1 Console. Do not run the Django migrations under `backend/` against D1.
+This applies the existing hospital schema and the additive `0002_platform_control_plane.sql` migration. The new migration creates a separate platform identity/session/role system and branding metadata. It does not repurpose hospital users as platform administrators.
 
-## 4. Set the one-time bootstrap secret and deploy
+Verify that these tables exist in D1:
 
-Generate a long random secret and set it in your Worker:
+```sql
+SELECT name FROM sqlite_master WHERE type='table'
+AND name IN ('platform_users','platform_sessions','platform_roles','platform_permissions','platform_audit_events','tenant_branding')
+ORDER BY name;
+```
+
+## 4. Configure the one-time setup secret and deploy
+
+Generate a strong random bootstrap secret locally and store it as a Cloudflare Worker secret:
 
 ```powershell
 npx wrangler secret put BOOTSTRAP_KEY
 ```
 
-Paste the secret when prompted. Do not put it in GitHub, source files, screenshots or chat.
-
-Deploy:
+Then deploy:
 
 ```powershell
 npm run deploy
 ```
 
-The command synchronises the root `index.html` into `cloudflare/worker/public/` and deploys the Worker. Wrangler prints the Worker URL, normally shaped like:
+The deployment sync script now copies the existing hospital interface to `facility.html`; it does not overwrite the new public landing page. Wrangler prints the Worker URL.
 
-```text
-https://musawu.<your-account-subdomain>.workers.dev
-```
+## 5. Initialize the Master Super Admin once
 
-Open that URL. The application and API share the same origin, so the frontend does not need a manually-entered API URL.
-
-## 5. Create the first tenant, facility and owner
-
-In PowerShell, set the Worker URL and the same bootstrap secret you configured in Cloudflare:
+Use a unique email and a password of at least 14 characters. Keep the bootstrap secret private. Example PowerShell (replace the sample values):
 
 ```powershell
 $env:MUSAWU_URL = "https://musawu.<your-account-subdomain>.workers.dev"
-$env:MUSAWU_BOOTSTRAP_KEY = "paste-your-temporary-secret-here"
-$body = @{
-  tenant_name = "Your organisation"
-  facility_name = "Your hospital"
-  full_name = "Administrator full name"
-  email = "admin@example.com"
-  password = "Use-a-unique-password-at-least-12-characters"
-} | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "$env:MUSAWU_URL/api/v1/setup/bootstrap/" -Headers @{"X-Bootstrap-Key"=$env:MUSAWU_BOOTSTRAP_KEY} -ContentType "application/json" -Body $body
+$env:MUSAWU_BOOTSTRAP_KEY = Read-Host "Enter the temporary BOOTSTRAP_KEY"
+$masterEmail = Read-Host "Master Super Admin email"
+$masterName = Read-Host "Master Super Admin full name"
+$securePassword = Read-Host "Create a strong Master Super Admin password" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+try { $masterPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+$body = @{ email=$masterEmail; full_name=$masterName; password=$masterPassword } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$env:MUSAWU_URL/api/v1/platform/bootstrap/" -Headers @{"X-Bootstrap-Key"=$env:MUSAWU_BOOTSTRAP_KEY} -ContentType "application/json" -Body $body
 Remove-Item Env:MUSAWU_BOOTSTRAP_KEY
+Remove-Variable masterPassword,body,securePassword
 ```
 
-Replace the sample organisation, facility, name and email values. Use a unique strong password. This creates the initial owner only; it does not create demo patients.
-
-Immediately remove the one-time secret from Cloudflare after successful setup:
+The Master Super Admin bootstrap is one-time only. The API refuses a second initialization once the master account exists. After successful initialization, immediately remove the bootstrap secret:
 
 ```powershell
 npx wrangler secret delete BOOTSTRAP_KEY
 ```
 
-## 6. Sign in and verify
+Do not use the old `/api/v1/setup/bootstrap/` endpoint to create your platform owner. That legacy endpoint provisions a tenant owner, not a Master Super Admin.
 
-1. Reload the Worker URL.
-2. Click **Connect / sign in**.
-3. Enter the owner email and password you created.
-4. The app checks the Worker and D1 health endpoint, then loads facility-scoped patient records.
-5. Register one non-sensitive test patient only in a controlled test environment and verify that it appears after a reload.
+## 6. Open the dashboards
 
-## Current implementation boundary
+Open your Worker URL:
 
-The first deployment provides the Worker, D1 health, initial owner bootstrap, sign-in, facility membership and patient list/registration. Appointment, clinical, admissions, laboratory, pharmacy, inventory, billing, insurance, accounting, procurement, HR, documents and advanced reporting workflows still need implementation and tests. Those endpoints deliberately return HTTP 501. Do not use this initial deployment for real patient care or live clinical records.
+- Public home: `https://YOUR-WORKER-URL/`
+- Master portal: `https://YOUR-WORKER-URL/master.html`
+- Hospital workspace: `https://YOUR-WORKER-URL/facility.html`
 
-Before production use, complete permission enforcement for every operation, MFA, login throttling, private R2 document storage, backups and restore tests, audit review, independent penetration testing, Ugandan privacy/regulatory review, clinical governance and formal user acceptance testing.
+Sign in to the Master portal using the credentials initialized above. Create the first hospital account there; the portal creates the tenant, its facility, branding settings and the first hospital administrator. Give that hospital administrator a unique temporary password and deliver it securely.
+
+## Implemented in this foundation
+
+- Separate platform identities and sessions, distinct from hospital users.
+- One-time protected Master Super Admin initialization.
+- Public landing page, Master Super Admin portal and separate hospital interface.
+- Platform permission records and delegated platform administrator creation.
+- Tenant/facility creation with initial hospital administrator and branding metadata.
+- Tenant listing and activate/suspend controls.
+- Platform audit events for bootstrap and major platform administration actions.
+- Tenant users continue to authenticate through the hospital sign-in route, not the platform portal.
+
+## Not yet complete — do not use with real patient data
+
+This is an active development foundation, not a clinically validated production hospital system. The existing hospital API still has unfinished workflows; the portal's branding fields currently store metadata, while actual logo upload requires the private R2 upload workflow. Full tenant-admin staff delegation, facility-side role management, broader platform-admin lifecycle management, MFA, password reset, R2 file handling, backups/restore automation, and the remaining clinical, laboratory, pharmacy, admissions, finance, insurance, procurement, HR and reporting endpoints still require implementation and tests.
+
+Before live clinical use, complete independent security testing, Ugandan privacy/regulatory review, clinical governance, role-by-role authorization tests, audit review, backup/restore drills and formal user acceptance testing. Never use real patient records during development.
