@@ -4,6 +4,8 @@ from decimal import Decimal
 from datetime import date
 from django.http import HttpResponse
 from django.db import transaction
+from django.db import connection
+from rest_framework.permissions import AllowAny
 from django.db.models import Count, Q, Sum, F
 from django.utils import timezone
 from rest_framework import generics
@@ -13,6 +15,22 @@ from rest_framework.views import APIView
 from .models import Appointment, Facility, Membership, Patient, AuditEvent, Encounter, PatientAllergy, ClinicalObservation, LabTestDefinition, LabOrder, LabOrderTest, LabSpecimen, LabResult, ChartOfAccount, AccountingPeriod, JournalEntry, JournalLine, FinancialAccountMapping, Invoice, InvoiceLine, PatientPayment, PaymentRefund, RolePermission, InventoryItem, StockLocation, StockBatch, StockMovement, MedicationOrder, MedicationOrderLine, MedicationDispense, InsuranceProvider, InsurancePolicy, InsuranceClaim, InsuranceClaimSettlement, Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, NursingCarePlan, NursingCareTask, NursingNote, MedicationAdministration, EmployeeProfile, EmploymentContract, WorkShift, ShiftAssignment, AttendanceRecord, LeaveRequest, PayrollRule, PayrollRun, PayrollItem, PayrollDeductionLine
 from .permissions import FacilityAccess
 from .serializers import AppointmentSerializer, FacilitySerializer, PatientSerializer, EncounterSerializer, PatientAllergySerializer, ClinicalObservationSerializer, LabTestDefinitionSerializer, LabOrderSerializer, LabSpecimenSerializer, LabResultSerializer, ChartOfAccountSerializer, AccountingPeriodSerializer, JournalEntrySerializer, FinancialAccountMappingSerializer, InventoryItemSerializer, StockLocationSerializer, StockReceiptSerializer, StockIssueSerializer, StockTransferSerializer, MedicationOrderSerializer, MedicationDispenseSerializer, InsuranceProviderSerializer, InsurancePolicySerializer, InsuranceClaimSerializer, InsuranceClaimSettlementSerializer, SupplierSerializer, PurchaseOrderSerializer, GoodsReceiptCreateSerializer, GoodsReceiptSerializer, NursingCarePlanSerializer, NursingCareTaskSerializer, NursingNoteSerializer, MedicationAdministrationSerializer, EmployeeProfileSerializer, EmploymentContractSerializer, WorkShiftSerializer, ShiftAssignmentSerializer, AttendanceRecordSerializer, LeaveRequestSerializer, PayrollRuleSerializer, PayrollRunSerializer
+
+class HealthCheckView(APIView):
+    """Minimal readiness probe; never returns infrastructure secrets."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from django.db import DatabaseError
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        except DatabaseError:
+            return Response({"status": "unavailable", "database": "unavailable"}, status=503)
+        return Response({"status": "ok", "database": "ok"})
+
 
 class MyFacilitiesView(APIView):
     permission_classes = [IsAuthenticated]
