@@ -270,6 +270,7 @@ function downloadClinicalReport(format){if(!document.querySelector('#reportPrevi
 function clearClinicalReport(){document.querySelectorAll('.report-fields input,.report-fields textarea').forEach(x=>x.value='');document.querySelectorAll('.report-fields select').forEach(x=>x.selectedIndex=0);['reportTemplate','reportSex','reportDepartment'].forEach(id=>{const e=document.getElementById(id);if(e)e.dispatchEvent(new Event('change'))});document.getElementById('reportPreview').innerHTML='<div class="muted small">Your document preview will appear here.</div>'}
 
 installFreeTextAlternatives();
+if(window.MutationObserver){const selectObserver=new MutationObserver(()=>installFreeTextAlternatives());selectObserver.observe(document.body,{childList:true,subtree:true});}
 
 async function toggleApiConnection(){
  if(apiSession){apiSession=null;db=structuredClone(seed);$('environmentBadge').textContent='DEMO ENVIRONMENT';$('apiConnectBtn').textContent='Connect API';$('sidebar').querySelector('.sidefoot').innerHTML='Musawu demonstration environment<br>Version 0.1.0 · Synthetic data only';renderAll();return;}
