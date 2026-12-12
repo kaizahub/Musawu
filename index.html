@@ -166,7 +166,7 @@
 <div class="modalback" id="modalBack" role="dialog" aria-modal="true"><div class="modal"><div class="modalhead"><h2 id="modalTitle">New record</h2><button class="close" onclick="closeModal()">✕</button></div><form id="modalForm"><div class="formgrid" id="modalFields"></div><div class="modalfoot"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" type="submit">Save record</button></div></form></div></div>
 <script>
 const today=new Date().toISOString().slice(0,10);
-const emptyFacilityData=()=>({patients:[],appointments:[],encounters:[],admissions:[],beds:[],labs:[],stock:[],invoices:[],staff:[],activity:[]});
+const emptyFacilityData=()=>({patients:[],appointments:[],encounters:[],admissions:[],beds:[],labs:[],labTests:[],labSpecimens:[],labResults:[],stock:[],invoices:[],staff:[],activity:[]});
 let db=emptyFacilityData();
 const $=id=>document.getElementById(id);
 
@@ -188,7 +188,7 @@ async function apiRequest(path,options={}){
 async function loadApiData(){
  const endpoints={
   patients:'/api/v1/patients/',appointments:'/api/v1/appointments/',encounters:'/api/v1/clinical/encounters/',
-  admissions:'/api/v1/inpatient/admissions/',beds:'/api/v1/inpatient/beds/',labs:'/api/v1/laboratory/orders/',labTests:'/api/v1/laboratory/tests/',
+  admissions:'/api/v1/inpatient/admissions/',beds:'/api/v1/inpatient/beds/',labs:'/api/v1/laboratory/orders/',labTests:'/api/v1/laboratory/tests/',labSpecimens:'/api/v1/laboratory/specimens/',labResults:'/api/v1/laboratory/results/',
   stock:'/api/v1/inventory/stock/',invoices:'/api/v1/billing/invoices/',staff:'/api/v1/hr/staff/'
  };
  const names=Object.keys(endpoints);
@@ -201,8 +201,8 @@ async function loadApiData(){
  db.encounters=data.encounters.map(e=>({id:e.id,date:String(e.created_at||'').slice(0,10),patient:e.patient,patientName:e.patient_name,clinician:e.clinician,type:e.status,notes:e.chief_complaint||e.assessment||''}));
  db.admissions=data.admissions.map(a=>({id:a.id,patient:a.patient,patientName:a.patient_name,ward:a.ward_name,bed:a.bed_number,date:String(a.admitted_at||'').slice(0,10),reason:a.admission_reason,status:a.status}));
  db.beds=data.beds.map(b=>({id:b.id,ward:b.ward_name,bed:b.bed_number,occupied:b.status==='OCCUPIED',status:b.status}));
- db.labTests=data.labTests.map(t=>({id:t.id,name:t.name}));
- db.labs=data.labs.map(l=>({id:l.id,patient:l.patient,patientName:l.patient_name,test:(l.tests||[]).map(t=>t.test_name||t.test_definition_name||t.name||'Laboratory test').join(', '),date:String(l.ordered_at||'').slice(0,10),priority:l.priority,status:l.status,result:''}));
+ db.labTests=data.labTests.map(t=>({id:t.id,name:t.name}));db.labSpecimens=data.labSpecimens;db.labResults=data.labResults;
+ db.labs=data.labs.map(l=>({id:l.id,patient:l.patient,patientName:l.patient_name,tests:l.tests||[],test:(l.tests||[]).map(t=>t.test_name||'Laboratory test').join(', '),date:String(l.ordered_at||'').slice(0,10),priority:l.priority,status:l.status,result:''}));
  db.stock=data.stock.map(x=>({id:x.item_id||x.id,name:x.item||x.item_name||x.name||'Inventory item',category:x.category||'—',batch:x.batch_number||'—',qty:Number(x.quantity||x.balance||0),reorder:Number(x.reorder_level||0),low:!!x.reorder_alert}));
  db.invoices=data.invoices.map(i=>({id:i.invoice_number,apiId:i.id,patient:i.patient,patientName:i.patient_name,date:String(i.created_at||'').slice(0,10),amount:Number(i.subtotal||0),paid:Number(i.paid_total||0),lines:(i.lines||[]).map(l=>({category:l.service_code||'SERVICE',description:l.description,quantity:Number(l.quantity),unitPrice:Number(l.unit_price),lineTotal:Number(l.line_total)})),status:i.status}));
  db.staff=data.staff.map(s=>({id:s.employee_number,name:s.given_name+' '+s.family_name,role:s.designation,dept:s.department||'—',status:s.employment_status||'Active'}));
@@ -298,7 +298,8 @@ function renderPatients(){let q=($('patientSearch')?.value||'').toLowerCase();le
 function renderAppointments(){let q=($('appointmentSearch')?.value||'').toLowerCase();$('appointmentRows').innerHTML=db.appointments.filter(a=>(patientName(a.patient)+' '+a.dept).toLowerCase().includes(q)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).map(a=>'<tr><td>'+esc(a.date)+'</td><td>'+esc(a.time)+'</td><td>'+esc(patientName(a.patient))+'</td><td>'+esc(a.dept)+'</td><td>'+esc(a.clinician)+'</td><td>'+pill(a.status)+'</td><td><button class="btn" onclick="advanceAppointment(\''+a.id+'\')">Update</button></td></tr>').join('')||emptyRow('appointments',7,'appointment')}
 function renderEncounters(){$('encounterRows').innerHTML=db.encounters.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(patientName(e.patient))+'</td><td>'+esc(e.clinician)+'</td><td>'+esc(e.type)+'</td><td>'+esc(e.notes)+'</td></tr>').join('')||emptyRow('encounters',5,'encounter')}
 function renderAdmissions(){let occ=db.beds.filter(b=>b.occupied).length;$('totalBeds').textContent=moduleError('beds')?'—':db.beds.length;$('occupiedBeds').textContent=moduleError('beds')?'—':occ;$('availableBeds').textContent=moduleError('beds')?'—':db.beds.length-occ;$('admissionCount').textContent=moduleError('admissions')?'—':db.admissions.filter(a=>a.status==='ADMITTED').length;$('admissionRows').innerHTML=db.admissions.map(a=>'<tr><td>'+esc(patientName(a.patient))+'</td><td>'+esc(a.ward)+'</td><td>'+esc(a.bed)+'</td><td>'+esc(a.date)+'</td><td>'+esc(a.reason)+'</td><td>'+pill(a.status)+'</td></tr>').join('')||emptyRow('admissions',6,'admission')}
-function renderLabs(){let q=($('labSearch')?.value||'').toLowerCase();$('labRows').innerHTML=db.labs.filter(l=>(patientName(l.patient)+' '+l.test).toLowerCase().includes(q)).map(l=>'<tr><td>'+esc(l.id)+'</td><td>'+esc(patientName(l.patient))+'</td><td>'+esc(l.test)+'</td><td>'+esc(l.date)+'</td><td>'+pill(l.priority)+'</td><td>'+pill(l.status)+'</td><td><button class="btn" onclick="updateLab(\''+l.id+'\')">Collect specimen</button></td></tr>').join('')||emptyRow('labs',7,'laboratory order')}
+function labActions(order){const specimen=db.labSpecimens.find(s=>s.order===order.id);if(!specimen)return '<button class="btn" onclick="updateLab(\''+order.id+'\')">Collect specimen</button>';const pending=order.tests.find(t=>!db.labResults.some(r=>r.order_test===t.id));if(pending)return '<button class="btn" onclick="enterLabResult(\''+order.id+'\')">Enter result</button>';const unverified=db.labResults.find(r=>order.tests.some(t=>t.id===r.order_test)&&r.status!=='VERIFIED');if(unverified)return '<button class="btn" onclick="verifyLabResult(\''+unverified.id+'\')">Verify result</button>';return '<span class="pill good">Verified</span>'}
+function renderLabs(){let q=($('labSearch')?.value||'').toLowerCase();$('labRows').innerHTML=db.labs.filter(l=>(patientName(l.patient)+' '+l.test).toLowerCase().includes(q)).map(l=>'<tr><td>'+esc(l.id)+'</td><td>'+esc(patientName(l.patient))+'</td><td>'+esc(l.test)+'</td><td>'+esc(l.date)+'</td><td>'+pill(l.priority)+'</td><td>'+pill(l.status)+'</td><td>'+labActions(l)+'</td></tr>').join('')||emptyRow('labs',7,'laboratory order')}
 function renderStock(){$('stockRows').innerHTML=db.stock.map(s=>'<tr><td><b>'+esc(s.name)+'</b></td><td>'+esc(s.category)+'</td><td>'+esc(s.batch)+'</td><td>'+s.qty+'</td><td>'+s.reorder+'</td><td>'+pill(s.low||s.qty<=s.reorder?'Low stock':'In stock')+'</td></tr>').join('')||emptyRow('stock',6,'stock balance')}
 function renderBilling(){let total=db.invoices.reduce((s,i)=>s+i.amount,0),paid=db.invoices.reduce((s,i)=>s+i.paid,0);$('invoicedTotal').textContent=moduleError('invoices')?'—':money(total);$('paidTotal').textContent=moduleError('invoices')?'—':money(paid);$('balanceTotal').textContent=moduleError('invoices')?'—':money(total-paid);$('invoiceCount').textContent=moduleError('invoices')?'—':db.invoices.length;$('invoiceRows').innerHTML=db.invoices.map(i=>{let bal=i.amount-i.paid;return '<tr><td><b>'+esc(i.id)+'</b></td><td>'+esc(patientName(i.patient))+'</td><td>'+esc(i.date)+'</td><td>'+money(i.amount)+'</td><td>'+money(i.paid)+'</td><td>'+money(bal)+'</td><td>'+pill(bal===0?'Paid':i.paid?'Partial':'Pending')+'</td><td><button class="btn" onclick="viewInvoice(\''+i.id+'\')">View itemised bill</button> <button class="btn" '+(bal<=0?'disabled':'')+' onclick="recordPayment(\''+i.id+'\')">Payment</button></td></tr>'}).join('')||emptyRow('invoices',8,'invoice')}
 function renderStaff(){$('staffRows').innerHTML=db.staff.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+esc(s.id)+'</td><td>'+esc(s.role)+'</td><td>'+esc(s.dept)+'</td><td>'+pill(s.status)+'</td></tr>').join('')||emptyRow('staff',5,'staff')}
@@ -355,6 +356,23 @@ async function updateLab(id){
  const specimen=prompt('Enter the specimen type code used by this facility (for example EDTA_BLOOD, SERUM, URINE):','EDTA_BLOOD');if(!specimen)return;
  try{await apiRequest('/api/v1/laboratory/specimens/',{method:'POST',body:JSON.stringify({order:id,accession_number:accession.trim(),specimen_type:specimen.trim().toUpperCase()})});await loadApiData();alert('Specimen collection was recorded by the facility server.');}
  catch(error){alert('Specimen collection failed: '+error.message);}
+}
+async function enterLabResult(orderId){
+ if(!apiSession)return alert('Sign in to the facility server before entering a laboratory result.');
+ const order=db.labs.find(x=>x.id===orderId);if(!order)return;
+ const specimen=db.labSpecimens.find(x=>x.order===orderId);if(!specimen)return alert('Record specimen collection first.');
+ const test=(order.tests||[]).find(t=>!db.labResults.some(r=>r.order_test===t.id));if(!test)return alert('All tests in this order already have a result record.');
+ const value=prompt('Enter the measured result for '+test.test_name+':');if(value===null||!value.trim())return;
+ const unit=prompt('Unit of measurement (if applicable):','');if(unit===null)return;
+ const range=prompt('Validated reference range (if applicable):','');if(range===null)return;
+ try{await apiRequest('/api/v1/laboratory/results/',{method:'POST',body:JSON.stringify({order_test:test.id,specimen:specimen.id,result_value:value.trim(),unit:unit.trim(),reference_range:range.trim()})});await loadApiData();alert('Laboratory result saved. It remains unverified until an authorised independent professional verifies it.');}
+ catch(error){alert('Result was not saved: '+error.message);}
+}
+async function verifyLabResult(resultId){
+ if(!apiSession)return alert('Sign in to the facility server before verifying a result.');
+ if(!confirm('Verify this laboratory result? The server will enforce independent verification.'))return;
+ try{await apiRequest('/api/v1/laboratory/results/'+resultId+'/verify/',{method:'POST',body:'{}'});await loadApiData();alert('Laboratory result verification recorded.');}
+ catch(error){alert('Verification failed: '+error.message);}
 }
 function openStockModal(){
  if(!apiSession)return alert('Sign in to the facility server before managing inventory.');
