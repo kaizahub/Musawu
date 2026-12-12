@@ -49,6 +49,8 @@ if database_url:
     DATABASES = {"default": env.db("DATABASE_URL")}
     DATABASES["default"]["CONN_MAX_AGE"] = 60
 else:
+    if not DEBUG:
+        raise RuntimeError("DATABASE_URL must point to PostgreSQL for non-debug deployments; SQLite is development/test only.")
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 
 AUTH_USER_MODEL = "core.User"
