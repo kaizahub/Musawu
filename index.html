@@ -226,8 +226,13 @@ function installFreeTextAlternatives(root=document){
  });
 }
 
-function localDateStamp(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}\nfunction activeWorkspaceSection(){return document.querySelector('.section.active')||document.getElementById('page-dashboard')}
-function printWorkspace(){\n const section=activeWorkspaceSection();if(!section)return;\n document.title='Musawu-'+(section.querySelector('h1')?.textContent||'workspace').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-');\n window.print();\n}
+function localDateStamp(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')] .join('-')}
+function activeWorkspaceSection(){return document.querySelector('.section.active')||document.getElementById('page-dashboard')}
+function printWorkspace(){
+ const section=activeWorkspaceSection();if(!section)return;
+ document.title='Musawu-'+(section.querySelector('h1')?.textContent||'workspace').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-');
+ window.print();
+}
 function downloadCurrentView(){
  const section=activeWorkspaceSection();if(!section)return;
  const title=(section.querySelector('h1')?.textContent||'Musawu report').trim();
