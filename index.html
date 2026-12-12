@@ -186,22 +186,30 @@ async function apiRequest(path,options={}){
  return body;
 }
 async function loadApiData(){
- const [patients,appointments,invoices,staff]=await Promise.all([
-  apiRequest('/api/v1/patients/'),apiRequest('/api/v1/appointments/'),apiRequest('/api/v1/billing/invoices/'),
-  apiRequest('/api/v1/hr/staff/').catch(()=>[])
- ]);
- db=emptyFacilityData();
- db.patients=apiRows(patients).map(p=>({id:p.id,name:[p.given_name,p.middle_name,p.family_name].filter(Boolean).join(' '),sex:p.sex_at_registration||'Not recorded',dob:p.date_of_birth||'',phone:p.phone||'',blood:'Not recorded',status:p.status||'Active',created:String(p.created_at||'').slice(0,10)}));
- db.appointments=apiRows(appointments).map(a=>{const d=new Date(a.starts_at);return{id:a.id,date:d.toISOString().slice(0,10),time:d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),patient:a.patient,dept:a.appointment_type,clinician:a.clinician||'Unassigned',status:a.status.replaceAll('_',' ').toLowerCase()}}).map(a=>({...a,status:a.status.replace(/\b\w/g,x=>x.toUpperCase())}));
- db.invoices=apiRows(invoices).map(i=>({id:i.invoice_number,apiId:i.id,patient:i.patient,date:String(i.created_at||'').slice(0,10),amount:Number(i.subtotal||0),paid:Number(i.paid_total||0),lines:(i.lines||[]).map(l=>({category:l.service_code||'SERVICE',description:l.description,quantity:Number(l.quantity),unitPrice:Number(l.unit_price),lineTotal:Number(l.line_total)})),status:i.status}));
- db.staff=apiRows(staff).map(s=>({id:s.employee_number,name:s.given_name+' '+s.family_name,role:s.designation,dept:s.department||'—',status:s.employment_status||'Active'}));
- db.encounters=[];db.admissions=[];db.beds=[];db.labs=[];db.stock=[];db.activity=[];
+ const endpoints={
+  patients:'/api/v1/patients/',appointments:'/api/v1/appointments/',encounters:'/api/v1/clinical/encounters/',
+  admissions:'/api/v1/inpatient/admissions/',beds:'/api/v1/inpatient/beds/',labs:'/api/v1/laboratory/orders/',
+  stock:'/api/v1/inventory/stock/',invoices:'/api/v1/billing/invoices/',staff:'/api/v1/hr/staff/'
+ };
+ const names=Object.keys(endpoints);
+ const settled=await Promise.allSettled(names.map(name=>apiRequest(endpoints[name])));
+ db=emptyFacilityData();db.moduleErrors={};
+ const data={};
+ names.forEach((name,index)=>{const result=settled[index];if(result.status==='fulfilled')data[name]=apiRows(result.value);else{data[name]=[];db.moduleErrors[name]=result.reason?.message||'Access denied or service unavailable';}});
+ db.patients=data.patients.map(p=>({id:p.id,name:[p.given_name,p.middle_name,p.family_name].filter(Boolean).join(' '),sex:p.sex_at_registration||'Not recorded',dob:p.date_of_birth||'',phone:p.phone||'',blood:'Not recorded',status:p.status||'Active',created:String(p.created_at||'').slice(0,10)}));
+ db.appointments=data.appointments.map(a=>{const d=new Date(a.starts_at);return{id:a.id,date:d.toISOString().slice(0,10),time:d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),patient:a.patient,patientName:a.patient_name,dept:a.appointment_type,clinician:a.clinician||'Unassigned',status:a.status.replaceAll('_',' ').toLowerCase()}}).map(a=>({...a,status:a.status.replace(/\b\w/g,x=>x.toUpperCase())}));
+ db.encounters=data.encounters.map(e=>({id:e.id,date:String(e.created_at||'').slice(0,10),patient:e.patient,patientName:e.patient_name,clinician:e.clinician,type:e.status,notes:e.chief_complaint||e.assessment||''}));
+ db.admissions=data.admissions.map(a=>({id:a.id,patient:a.patient,patientName:a.patient_name,ward:a.ward_name,bed:a.bed_number,date:String(a.admitted_at||'').slice(0,10),reason:a.admission_reason,status:a.status}));
+ db.beds=data.beds.map(b=>({id:b.id,ward:b.ward_name,bed:b.bed_number,occupied:b.status==='OCCUPIED',status:b.status}));
+ db.labs=data.labs.map(l=>({id:l.id,patient:l.patient,patientName:l.patient_name,test:(l.tests||[]).map(t=>t.test_name||t.test_definition_name||t.name||'Laboratory test').join(', '),date:String(l.ordered_at||'').slice(0,10),priority:l.priority,status:l.status,result:''}));
+ db.stock=data.stock.map(x=>({id:x.item_id||x.id,name:x.item_name||x.name||'Inventory item',category:x.category||'—',batch:x.batch_number||'—',qty:Number(x.quantity||x.balance||0),reorder:Number(x.reorder_level||0)}));
+ db.invoices=data.invoices.map(i=>({id:i.invoice_number,apiId:i.id,patient:i.patient,patientName:i.patient_name,date:String(i.created_at||'').slice(0,10),amount:Number(i.subtotal||0),paid:Number(i.paid_total||0),lines:(i.lines||[]).map(l=>({category:l.service_code||'SERVICE',description:l.description,quantity:Number(l.quantity),unitPrice:Number(l.unit_price),lineTotal:Number(l.line_total)})),status:i.status}));
+ db.staff=data.staff.map(s=>({id:s.employee_number,name:s.given_name+' '+s.family_name,role:s.designation,dept:s.department||'—',status:s.employment_status||'Active'}));
+ db.activity=[];
  $('environmentBadge').textContent='CONNECTED · '+apiSession.facility.name;$('connectionState').textContent='CONNECTED';$('facilityName').value=apiSession.facility.name;
  $('apiConnectBtn').textContent='Disconnect';
- $('sidebar').querySelector('.sidefoot').innerHTML='Connected facility<br>'+esc(apiSession.facility.name)+'<br>Live API data for patients, appointments, billing and staff.';
- 
-installFreeTextAlternatives();
-renderAll();
+ $('sidebar').querySelector('.sidefoot').innerHTML='Connected facility<br>'+esc(apiSession.facility.name)+'<br>Authenticated facility data';
+ installFreeTextAlternatives();renderAll();
 }
 /* Universal workspace print and download */
 
