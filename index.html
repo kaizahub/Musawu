@@ -12,7 +12,7 @@
 
 /* Reporting, document studio and universal print/export controls */
 .report-studio{margin-top:18px}.report-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.9fr);gap:16px}.report-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.report-fields .field.full{grid-column:1/-1}.report-fields input,.report-fields select,.report-fields textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;color:var(--ink)}.report-fields textarea{min-height:82px;resize:vertical}.report-preview{background:#fff;border:1px solid var(--line);border-radius:10px;padding:24px;min-height:460px;overflow:auto}.report-preview h2,.report-preview h3{text-align:center}.report-preview .report-rule{border:0;border-top:1px solid #9aa7b5;margin:14px 0}.report-preview .report-signatures{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:44px}.report-preview .signature-line{border-top:1px solid #334155;padding-top:6px;margin-top:38px}.report-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.report-other{display:none;margin-top:6px}.report-other.visible{display:block}.global-doc-actions{display:flex;gap:7px;align-items:center}.global-doc-actions .btn{padding:7px 10px;font-size:12px}.invoice-line-editor .field{min-width:0}.invoice-line-editor .field input,.invoice-line-editor .field select{min-width:0;padding:8px}.invoice-line-editor .btn{height:38px;padding:6px 10px}
-@media(max-width:850px){.invoice-line-editor{grid-template-columns:repeat(2,minmax(0,1fr))!important}.invoice-line-editor .field:nth-child(2){grid-column:1/-1}}\n@media(max-width:950px){.report-grid{grid-template-columns:1fr}.report-fields{grid-template-columns:1fr}.global-doc-actions{display:none}}
+@media(max-width:850px){.invoice-line-editor{grid-template-columns:repeat(2,minmax(0,1fr))!important}.invoice-line-editor .field:nth-child(2){grid-column:1/-1}}\n@media(max-width:950px){.report-grid{grid-template-columns:1fr}.report-fields{grid-template-columns:1fr}.topbar{height:auto;min-height:64px;align-items:flex-start;gap:10px;padding:12px 14px;flex-wrap:wrap}.topright{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}.global-doc-actions{display:flex;gap:6px}.global-doc-actions .btn{padding:6px 8px;font-size:12px}}
 @media print{
  @page{size:A4;margin:15mm}
  body{background:#fff!important;color:#111!important}
@@ -52,7 +52,7 @@
  <div class="sidefoot">Secure facility workspace<br>Cloudflare API deployment required</div>
 </aside>
 <main class="main">
-<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()">Cloudflare setup pending</button><span class="env" id="environmentBadge">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar">MA</div></div></header>
+<header class="topbar"><div class="crumb"><button class="btn" id="menuBtn" style="padding:5px 9px;margin-right:8px">☰</button><span id="crumb">Workspace / Overview</span></div><div class="topright"><button class="btn" id="apiConnectBtn" onclick="toggleApiConnection()" title="Cloudflare Worker API and D1 database are not deployed yet">Cloudflare setup pending</button><span class="env" id="environmentBadge" title="Live facility data is unavailable until Cloudflare services are deployed">NOT CONNECTED</span><span class="muted small" id="today"></span><div class="global-doc-actions"><button class="btn" onclick="printWorkspace()" title="Print the current page">Print page</button><button class="btn" onclick="downloadCurrentView()" title="Download the current page">Download page</button></div><div class="avatar" title="Musawu workspace">MS</div></div></header>
 <div class="content">
 <section class="section active" id="page-dashboard">
  <div class="pagehead"><div><div class="eyebrow">Hospital command centre</div><h1>Good day, Administrator</h1><p class="sub">A live operational snapshot of your facility.</p></div><div class="actions"><button class="btn" onclick="exportData()">Export data</button><button class="btn primary" onclick="openPatientModal()">＋ Register patient</button></div></div>
@@ -226,14 +226,14 @@ function installFreeTextAlternatives(root=document){
  });
 }
 
-function activeWorkspaceSection(){return document.querySelector('.section.active')||document.getElementById('page-dashboard')}
-function printWorkspace(){window.print()}
+function localDateStamp(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}\nfunction activeWorkspaceSection(){return document.querySelector('.section.active')||document.getElementById('page-dashboard')}
+function printWorkspace(){\n const section=activeWorkspaceSection();if(!section)return;\n document.title='Musawu-'+(section.querySelector('h1')?.textContent||'workspace').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-');\n window.print();\n}
 function downloadCurrentView(){
  const section=activeWorkspaceSection();if(!section)return;
  const title=(section.querySelector('h1')?.textContent||'Musawu report').trim();
  const styles=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n');
  const doc='<!doctype html><html><head><meta charset="utf-8"><title>'+title.replace(/[<>]/g,'')+'</title><style>'+styles+'body{background:#fff!important;padding:24px}.sidebar,.topbar,.btn,.actions{display:none!important}.section{display:none!important}.section.active{display:block!important}.panel{break-inside:avoid}</style></head><body>'+section.outerHTML+'</body></html>';
- const blob=new Blob([doc],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='musawu-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+new Date().toISOString().slice(0,10)+'.html';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const blob=new Blob([doc],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='musawu-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+localDateStamp()+'.html';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 /* Free-text alternatives for report-template dropdowns */
 function bindReportOther(selectId,inputId){const s=document.getElementById(selectId),i=document.getElementById(inputId);if(!s||!i)return;const sync=()=>{i.classList.toggle('visible',s.value==='__other')};s.addEventListener('change',sync);sync()}
