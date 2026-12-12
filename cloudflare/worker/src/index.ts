@@ -55,6 +55,13 @@ async function authenticate(request: Request, env: Env): Promise<Session | null>
     LIMIT 1`).bind(await digest(token), now(), request.headers.get("X-Facility-ID") || "").first<Session>();
   return row || null;
 }
+async function requirePermission(env: Env, session: Session, permission: string) {
+  const row = await env.DB.prepare(`SELECT 1 AS allowed FROM memberships m
+    JOIN role_permissions rp ON rp.role_id=m.role_id
+    WHERE m.user_id=? AND m.tenant_id=? AND m.facility_id=? AND m.status='ACTIVE' AND rp.permission_code=?
+    LIMIT 1`).bind(session.userId,session.tenantId,session.facilityId,permission).first<{allowed:number}>();
+  return !!row;
+}
 async function audit(env: Env, session: Session, action: string, type: string, resourceId: string | null, request: Request) {
   await env.DB.prepare(`INSERT INTO audit_events (id,tenant_id,facility_id,actor_user_id,action,resource_type,resource_id,request_id,user_agent,occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
     .bind(id(), session.tenantId, session.facilityId, session.userId, action, type, resourceId, request.headers.get("cf-ray") || null, request.headers.get("user-agent") || null, now()).run();
@@ -84,7 +91,7 @@ async function bootstrap(request: Request, env: Env) {
       env.DB.prepare("INSERT INTO memberships (id,tenant_id,facility_id,user_id,role_id,status,created_at) VALUES (?,?,?,?,?,'ACTIVE',?)").bind(membershipId,tenantId,facilityId,userId,roleId,timestamp)
     ]);
     return json({ success:true, tenant_id:tenantId, facility_id:facilityId, user_id:userId, message:"Initial tenant, facility and owner account created. Remove the BOOTSTRAP_KEY secret now." },201);
-  } catch (e) { return json({ detail:"Bootstrap failed. Check the D1 migration and database binding.", error:String(e) },500); }
+  } catch (e) { console.error("Initial tenant bootstrap failed",e); return json({ detail:"Bootstrap failed. Check the D1 migration and database binding." },500); }
 }
 async function login(request: Request, env: Env) {
   const b=await body(request), email=text(b.email,254).toLowerCase(), password=text(b.password,200), facilityId=text(b.facility_id,80);
@@ -131,11 +138,13 @@ async function route(request: Request, env: Env): Promise<Response> {
     return json(rows.results);
   }
   if(path==="/api/v1/patients/" && method==="GET") {
+    if (!(await requirePermission(env,session,"PATIENT.READ"))) return json({detail:"You do not have permission to view patient records."},403);
     const rows=await env.DB.prepare(`SELECT id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status,created_at
       FROM patients WHERE tenant_id=? AND facility_id=? ORDER BY created_at DESC LIMIT 500`).bind(session.tenantId,session.facilityId).all();
     return json(rows.results);
   }
   if(path==="/api/v1/patients/" && method==="POST") {
+    if (!(await requirePermission(env,session,"PATIENT.CREATE"))) return json({detail:"You do not have permission to register patients."},403);
     const b=await body(request), given=text(b.given_name,100), family=text(b.family_name,100);
     if(!given||!family) return json({detail:"given_name and family_name are required."},400);
     const patientId=id(), timestamp=now(), patientNumber=text(b.patient_number,40)||text(b.medical_record_number,40)||("P-"+Date.now().toString(36).toUpperCase());
@@ -144,7 +153,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE',?,?,?)`).bind(patientId,session.tenantId,session.facilityId,patientNumber,given,text(b.middle_name,100)||null,family,text(b.date_of_birth,10)||null,(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,text(b.phone,40)||null,text(b.email,254)||null,text(b.blood_group,10)||null,timestamp,timestamp,session.userId).run();
       await audit(env,session,"PATIENT.CREATE","patient",patientId,request);
       return json({id:patientId,patient_number:patientNumber,given_name:given,middle_name:text(b.middle_name,100)||null,family_name:family,date_of_birth:text(b.date_of_birth,10)||null,sex_at_birth:(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,sex_at_registration:(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,phone:text(b.phone,40)||null,status:"ACTIVE",created_at:timestamp},201);
-    } catch(e) { return json({detail:"Patient could not be saved. Check required fields and patient number uniqueness.",error:String(e)},400); }
+    } catch(e) { console.error("Patient registration failed",e); return json({detail:"Patient could not be saved. Check required fields and patient number uniqueness."},400); }
   }
   if(path==="/api/v1/appointments/" || path==="/api/v1/clinical/encounters/" || path.startsWith("/api/v1/inpatient/") || path.startsWith("/api/v1/laboratory/") || path.startsWith("/api/v1/inventory/") || path.startsWith("/api/v1/billing/") || path.startsWith("/api/v1/hr/"))
     return json({detail:"This module's Cloudflare API workflow has not yet been implemented. No local or sample data was returned."},501);
