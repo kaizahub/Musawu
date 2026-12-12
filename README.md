@@ -4,9 +4,9 @@ Musawu is a multi-facility health information system for clinics, health centres
 
 ## Current release status
 
-**Production-only interface; backend/database deployment and live clinical release are not yet complete.**
+**Cloudflare implementation in active development; no live clinical release is approved.**
 
-The repository contains Django backend code and committed PostgreSQL migrations, but that does not mean a live PostgreSQL database or hosted API has already been provisioned. The frontend requires the deployed API URL, database readiness, authentication and an active facility membership. See [Database schema and connection](docs/DATABASE_SCHEMA.md).
+The repository contains Django backend code and committed PostgreSQL migrations, but that does not mean a live PostgreSQL database or hosted API has already been provisioned. The Cloudflare Worker serves the public site, Master Super Admin portal, hospital workspace and API from one origin. The browser does not ask users to enter an API URL or GitHub URL. See [Cloudflare deployment](cloudflare/worker/DEPLOYMENT.md).
 
 The browser interface now requires an authenticated API session before facility records can be viewed or changed. It does not initialise sample records, persist patient data in browser storage, or silently create simulated records when the API is unavailable.
 
@@ -35,15 +35,17 @@ The Django/PostgreSQL implementation described below is the legacy implementatio
 
 ## Current Cloudflare implementation
 
-The repository now includes a first Cloudflare Worker application under `cloudflare/worker/`. It serves the frontend and API from one origin, binds to the existing `musawu-db` D1 database, and includes:
-- D1 health check.
-- Secret-protected initial tenant/facility/owner bootstrap.
-- PBKDF2 password hashing and opaque, hashed bearer sessions.
+The repository includes a Cloudflare Worker application under `cloudflare/worker/`. It serves a public landing page (`/`), a separate Master Super Admin portal (`/master.html`), and the hospital workspace (`/facility.html`) from one origin. The Worker binds to D1 and includes:
+- A separate platform identity, session, role and permission model that is not mixed with hospital user accounts.
+- One-time, secret-protected Master Super Admin initialization.
+- Platform tenant/facility provisioning with initial hospital administrator and branding metadata.
+- Delegated platform administrator creation with permission-bounded delegation.
+- Tenant listing and activation/suspension controls with platform audit events.
+- PBKDF2 password hashing and opaque, hashed bearer sessions for platform and facility sign-in.
 - Facility membership selection and facility-scoped patient list/registration.
-- Audit event for patient registration.
-- A secure frontend sign-in dialog; no API URL or GitHub URL is requested from the user.
+- A deployment sync that publishes the existing hospital interface as `facility.html` without overwriting the public landing page.
 
-This is an initial backend foundation, **not a completed hospital backend**. Appointment, clinical, inpatient, laboratory, pharmacy/inventory, billing, finance, HR and reporting endpoints remain unimplemented and return HTTP 501 rather than pretending to be operational. Do not use real patient records or live clinical operations yet. Follow the [step-by-step Cloudflare deployment guide](cloudflare/worker/DEPLOYMENT.md) and the [Worker API reference](cloudflare/worker/README.md).
+This is an active foundation, **not a completed or clinically validated hospital backend**. Appointment, clinical, inpatient, laboratory, pharmacy/inventory, billing, finance, HR and reporting endpoints remain unimplemented and return HTTP 501 rather than pretending to be operational. Do not use real patient records or live clinical operations yet. Follow the [step-by-step Cloudflare deployment guide](cloudflare/worker/DEPLOYMENT.md) and the [Worker API reference](cloudflare/worker/README.md).
 
 ## Legacy implementation retained during migration
 
