@@ -27,6 +27,12 @@ The Django REST Framework backend includes JWT authentication, facility membersh
 
 **Important implementation limitation:** not every backend workflow is yet connected to a complete browser workflow. The interface loads the major facility datasets where the signed-in user's permissions allow it. A module whose API is unavailable or denied must not be treated as an empty or successfully operational module. Clinical document templates in the browser are draft-generation tools; they do not yet persist signed documents to the patient record. Payment recording is an API ledger event, not a payment-gateway integration. These limitations must be closed and tested before live use.
 
+## Cloudflare-only target architecture
+
+The approved forward architecture is Cloudflare-native: Workers for the API and built-in authentication, D1 for relational data, R2 for private documents, Queues and Workflows for background processing, KV for appropriate cache/session support, and Pages or Workers Static Assets for delivery. See [Cloudflare architecture and product blueprint](docs/CLOUDFLARE_ARCHITECTURE.md) and the initial [D1 schema migration](cloudflare/migrations/0001_initial.sql).
+
+The Django/PostgreSQL implementation described below is the legacy implementation being transitioned. It is not the target production runtime for the Cloudflare-only direction. Do not deploy a new Django server, apply Django migrations to D1, or delete existing data during this transition. The D1 schema is a foundation; it is not evidence that the Cloudflare Worker, live database, authentication or workflows have already been deployed.
+
 ## Architecture
 
 - Frontend: responsive HTML/CSS/JavaScript interface in `index.html`.
