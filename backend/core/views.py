@@ -152,6 +152,33 @@ class AppointmentListCreateView(FacilityScopedView, generics.ListCreateAPIView):
         AuditEvent.objects.create(facility=self.request.facility, actor=self.request.user,
                                   action="APPOINTMENT_CREATED", resource_type="Appointment", resource_id=str(appt.id))
 
+
+class AppointmentStatusView(FacilityScopedView, APIView):
+    """Change an appointment's workflow status with facility scoping and audit."""
+    required_permissions_by_method = {"POST": "APPOINTMENT.UPDATE"}
+    def post(self, request, pk):
+        from rest_framework.exceptions import NotFound, ValidationError
+        allowed = {value for value, label in Appointment.Status.choices}
+        status = str(request.data.get("status", "")).upper()
+        if status not in allowed:
+            raise ValidationError({"status": f"Choose one of: {', '.join(sorted(allowed))}."})
+        with transaction.atomic():
+            appointment = Appointment.objects.select_for_update().filter(
+                facility=request.facility, pk=pk
+            ).first()
+            if not appointment:
+                raise NotFound()
+            previous = appointment.status
+            appointment.status = status
+            appointment.save(update_fields=["status"])
+            AuditEvent.objects.create(
+                facility=request.facility, actor=request.user,
+                action="APPOINTMENT_STATUS_CHANGED", resource_type="Appointment",
+                resource_id=str(appointment.id),
+                metadata={"from": previous, "to": status},
+            )
+        return Response(AppointmentSerializer(appointment).data)
+
 class DashboardView(FacilityScopedView, APIView):
     required_permissions_by_method = {"GET": "DASHBOARD.READ"}
     def get(self, request):
