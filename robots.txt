@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /public-site/
+Disallow: /api/
+Disallow: /admin/
+Disallow: /backend/
+Disallow: /database/
+Disallow: /docs/
