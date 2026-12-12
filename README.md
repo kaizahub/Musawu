@@ -66,3 +66,12 @@ Musawu/
 ## Next engineering milestones
 
 See [API setup guide](backend/README.md), [Production roadmap](docs/PRODUCTION_ROADMAP.md), [finance and audit design](docs/FINANCE_AND_AUDIT_INTELLIGENCE.md), [base database schema](database/schema.sql), and [enterprise finance migration](database/migrations/20261211_001_enterprise_finance_analytics.sql).
+
+
+## Public product website
+
+A separate, responsive, search-engine-readable product page is available at `public-site/index.html`. It is intentionally separate from the operational browser demo. The demo root page is marked `noindex,nofollow`; the public product page is the surface intended for discovery and search indexing.
+
+The public page describes the platform without claiming production readiness. Its dashboard graphic uses illustrative synthetic figures. Do not publish patient information, credentials, production screenshots containing personal data, unverified compliance claims or fabricated customer testimonials.
+
+See [Product and release plan](docs/PRODUCT_AND_RELEASE_PLAN.md) for the product architecture, module scope, search visibility rules and release gates. A production domain, canonical URL, sitemap and social sharing image should be configured only after the public hosting route and domain are selected. The current public page is a development asset and is not automatically deployed by this repository change.
