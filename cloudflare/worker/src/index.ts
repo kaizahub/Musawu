@@ -51,8 +51,8 @@ async function authenticate(request: Request, env: Env): Promise<Session | null>
     FROM sessions s JOIN users u ON u.id=s.user_id JOIN memberships m ON m.user_id=u.id
     JOIN roles r ON r.id=m.role_id JOIN facilities f ON f.id=m.facility_id AND f.tenant_id=m.tenant_id
     JOIN tenants t ON t.id=m.tenant_id
-    WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.status='ACTIVE' AND m.status='ACTIVE' AND f.status='ACTIVE' AND t.status='ACTIVE'
-    LIMIT 1`).bind(await digest(token), now()).first<Session>();
+    WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND m.facility_id=? AND u.status='ACTIVE' AND m.status='ACTIVE' AND f.status='ACTIVE' AND t.status='ACTIVE'
+    LIMIT 1`).bind(await digest(token), now(), request.headers.get("X-Facility-ID") || "").first<Session>();
   return row || null;
 }
 async function audit(env: Env, session: Session, action: string, type: string, resourceId: string | null, request: Request) {
@@ -90,7 +90,7 @@ async function login(request: Request, env: Env) {
   const b=await body(request), email=text(b.email,254).toLowerCase(), password=text(b.password,200), facilityId=text(b.facility_id,80);
   const user=await env.DB.prepare("SELECT id,email,full_name,password_hash,status,failed_login_count,locked_until FROM users WHERE email=?").bind(email).first<any>();
   if (!user || user.status!=="ACTIVE" || (user.locked_until && user.locked_until>now()) || !(await verifyPassword(password,user.password_hash))) {
-    if (user) await env.DB.prepare("UPDATE users SET failed_login_count=failed_login_count+1,updated_at=? WHERE id=?").bind(now(),user.id).run();
+    if (user) { const lockUntil = Number(user.failed_login_count || 0) + 1 >= 8 ? new Date(Date.now()+15*60*1000).toISOString() : user.locked_until; await env.DB.prepare("UPDATE users SET failed_login_count=failed_login_count+1,locked_until=?,updated_at=? WHERE id=?").bind(lockUntil,now(),user.id).run(); }
     return json({ detail:"Invalid credentials or account unavailable." },401);
   }
   const memberships=await env.DB.prepare(`SELECT m.facility_id AS id,m.tenant_id AS tenant_id,f.name AS name,t.name AS tenant_name,r.code AS role
@@ -141,9 +141,9 @@ async function route(request: Request, env: Env): Promise<Response> {
     const patientId=id(), timestamp=now(), patientNumber=text(b.patient_number,40)||("P-"+Date.now().toString(36).toUpperCase());
     try {
       await env.DB.prepare(`INSERT INTO patients (id,tenant_id,facility_id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status,created_at,updated_at,created_by)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE',?,?,?)`).bind(patientId,session.tenantId,session.facilityId,patientNumber,given,text(b.middle_name,100)||null,family,text(b.date_of_birth,10)||null,text(b.sex_at_birth,30)||null,text(b.phone,40)||null,text(b.email,254)||null,text(b.blood_group,10)||null,timestamp,timestamp,session.userId).run();
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE',?,?,?)`).bind(patientId,session.tenantId,session.facilityId,patientNumber,given,text(b.middle_name,100)||null,family,text(b.date_of_birth,10)||null,(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,text(b.phone,40)||null,text(b.email,254)||null,text(b.blood_group,10)||null,timestamp,timestamp,session.userId).run();
       await audit(env,session,"PATIENT.CREATE","patient",patientId,request);
-      return json({id:patientId,patient_number:patientNumber,given_name:given,middle_name:text(b.middle_name,100)||null,family_name:family,date_of_birth:text(b.date_of_birth,10)||null,sex_at_birth:text(b.sex_at_birth,30)||null,phone:text(b.phone,40)||null,status:"ACTIVE",created_at:timestamp},201);
+      return json({id:patientId,patient_number:patientNumber,given_name:given,middle_name:text(b.middle_name,100)||null,family_name:family,date_of_birth:text(b.date_of_birth,10)||null,sex_at_birth:(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,sex_at_registration:(text(b.sex_at_birth,30)||text(b.sex_at_registration,30))||null,phone:text(b.phone,40)||null,status:"ACTIVE",created_at:timestamp},201);
     } catch(e) { return json({detail:"Patient could not be saved. Check required fields and patient number uniqueness.",error:String(e)},400); }
   }
   if(path==="/api/v1/appointments/" || path==="/api/v1/clinical/encounters/" || path.startsWith("/api/v1/inpatient/") || path.startsWith("/api/v1/laboratory/") || path.startsWith("/api/v1/inventory/") || path.startsWith("/api/v1/billing/") || path.startsWith("/api/v1/hr/"))
@@ -155,7 +155,7 @@ export default {
     const headers=cors(request,env);
     const origin=request.headers.get("Origin");
     const allowed=(env.ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean);
-    if(origin && !allowed.includes(origin)) return withCors(json({detail:"Origin is not allowed."},403),headers);
+    if(origin && origin !== new URL(request.url).origin && !allowed.includes(origin)) return withCors(json({detail:"Origin is not allowed."},403),headers);
     if (!new URL(request.url).pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try { return withCors(await route(request,env),headers); }
     catch(e) { return withCors(json({detail:"Unexpected API error.",error:String(e)},500),headers); }
