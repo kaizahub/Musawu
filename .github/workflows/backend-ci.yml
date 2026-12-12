@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "backend/**"
+      - "index.html"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "index.html"
       - ".github/workflows/backend-ci.yml"
 
 jobs:
@@ -32,6 +34,13 @@ jobs:
       DATABASE_URL: postgres://musawu:musawu_ci_password@127.0.0.1:5432/musawu_test
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check frontend JavaScript syntax
+        run: |
+          python -c "from pathlib import Path; import re; source=Path('index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>', source, re.S); assert scripts, 'No inline application script found'; Path('/tmp/musawu-inline.js').write_text('\\n'.join(scripts), encoding='utf-8')"
+          node --check /tmp/musawu-inline.js
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
