@@ -25,9 +25,11 @@ python manage.py test
 python manage.py runserver
 ```
 
-Commit generated migration files to Git. The Docker Compose `--run-syncdb` startup is a development bootstrap only; production releases must use reviewed, committed migrations and a controlled deployment job.
+Commit generated migration files to Git. The Docker Compose `--run-syncdb` startup is a development bootstrap only; production releases must use reviewed, committed migrations and a controlled deployment job. Non-debug deployments now require `DATABASE_URL`; SQLite is rejected outside development mode.
 
 ## API
+
+- `GET /api/v1/health/` — database readiness probe; returns success only when the API can execute a database query.
 
 - `POST /api/v1/auth/token/` — JWT using username/password.
 - `POST /api/v1/auth/token/refresh/` — refresh JWT.
@@ -182,3 +184,8 @@ For a separately hosted browser app, install the CORS middleware and set `CORS_A
 - `POST /api/v1/hr/payroll/runs/{id}/approve/` — independently approve a non-empty draft run.
 
 Payroll lines preserve the rule, calculation base, rate, fixed amount and calculated amount used for each employee. The calculation rejects deductions greater than gross pay, uses facility currency and records audit events. Payroll rules are not pre-populated with Uganda tax values. This first release supports monthly contracts and flat percentage/fixed rules only; progressive PAYE bands, taxable-benefit treatment, reliefs, employee-specific recurring earnings, leave proration, payslip PDFs, payroll payment execution, statutory filing, payroll-to-GL posting and payment reconciliation are not implemented. Do not treat this as a tax-compliant payroll calculation until the missing rules are validated by a qualified Ugandan payroll professional.
+
+
+## Database schema source of truth
+
+Django models in `core/models.py` and committed migrations in `core/migrations/` are the only authoritative schema. Do not apply the old standalone SQL draft. See [`docs/DATABASE_SCHEMA.md`](../docs/DATABASE_SCHEMA.md) for PostgreSQL provisioning, connection, migration and release steps. The repository does not contain a live database URL or deployment credentials; these must be configured in the hosting environment.
