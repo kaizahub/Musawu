@@ -31,6 +31,13 @@ The demo stores its records in the browser's `localStorage`. Use the reset optio
 
 The API is under `backend/`. Follow the [API setup guide](backend/README.md) to create a Python environment, install dependencies, apply the committed migrations and run the tests. A local PostgreSQL + API development stack is also provided in `docker-compose.yml`; copy `backend/.env.example` to `backend/.env` first. Do not use the development compose defaults for production.
 
+
+## Clinical documents, reports and printing
+
+The Reports & Insights workspace includes an editable clinical document studio with templates for medical reports, examination forms, sick-leave certificates, referrals, discharge summaries, laboratory reports, fitness-to-work certificates, antenatal reports, immunisation records and patient clinical summaries. Health workers can preview documents, print them or save as PDF through the browser, and download HTML or text copies. The active workspace page can also be printed or downloaded as standalone HTML. Standard dropdowns provide an **Other / write in** field for facility-specific values.
+
+**Important:** the browser document studio is currently a draft-generation utility. It does not save generated documents to the backend, attach them to patient records or apply a verified digital signature. Clinical documents must be reviewed and signed by an authorised professional. Existing authenticated backend PDF/DOCX/XLSX exports cover supported patient, invoice and staff datasets only. See [Reporting and printing guide](docs/REPORTING_AND_PRINTING.md).
+
 ## Safety and privacy
 
 **This is an early development system, not a production hospital information system.**
