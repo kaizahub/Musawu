@@ -154,9 +154,11 @@ Cloudflare Free quotas and platform limits apply. A free development deployment 
 - [x] Migration direction approved.
 - [x] Dedicated feature branch created from `main`.
 - [x] Initial migration plan documented.
-- [ ] Full source inventory completed.
+- [x] Initial repository-level source inventory documented in `docs/SOURCE_INVENTORY.md` (field-level parity inventory remains open).
+- [x] Initial Cloudflare Worker project scaffold and identity/tenancy D1 migration committed; not yet deployed or validated against a live D1 database.
+- [ ] Full field/constraint/permission/route/test parity inventory.
 - [ ] D1 schema and migration tests.
-- [ ] Worker API and authentication implementation.
+- [ ] Worker authentication, MFA and recovery implementation.
 - [ ] Module-by-module parity and acceptance.
 - [ ] Data migration rehearsal and reconciliation.
 - [ ] Security/clinical review and release approval.
