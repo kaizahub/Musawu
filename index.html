@@ -85,7 +85,7 @@
 <section class="section" id="page-clinical">
  <div class="pagehead"><div><div class="eyebrow">Clinical workspace</div><h1>Clinical records</h1><p class="sub">Encounter documentation and observations. Clinical decisions remain with qualified practitioners.</p></div><button class="btn primary" onclick="openEncounterModal()">＋ Record encounter</button></div>
  <div class="notice">Clinical documentation must be completed and authorised by appropriately qualified professionals. Musawu does not autonomously diagnose, prescribe or interpret results.</div>
- <div class="panel"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Clinician</th><th>Visit type</th><th>Notes summary</th></tr></thead><tbody id="encounterRows"></tbody></table></div></div>
+ <div class="panel"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Clinician</th><th>Status</th><th>Notes summary</th><th>Action</th></tr></thead><tbody id="encounterRows"></tbody></table></div></div>
 </section>
 <section class="section" id="page-admissions">
  <div class="pagehead"><div><div class="eyebrow">Inpatient services</div><h1>Admissions & beds</h1><p class="sub">Track bed occupancy and inpatient admissions.</p></div><button class="btn primary" onclick="openAdmissionModal()">＋ Admit patient</button></div>
@@ -296,7 +296,7 @@ function renderDashboard(){
 }
 function renderPatients(){let q=($('patientSearch')?.value||'').toLowerCase();let rows=db.patients.filter(p=>(p.name+' '+p.id+' '+p.phone).toLowerCase().includes(q));$('patientCount').textContent=rows.length+' records';$('patientRows').innerHTML=rows.map(p=>'<tr><td><b>'+esc(p.id)+'</b></td><td>'+esc(p.name)+'</td><td>'+esc(p.sex)+'</td><td>'+age(p.dob)+'</td><td>'+esc(p.phone)+'</td><td>'+esc(p.blood)+'</td><td>'+pill(p.status)+'</td></tr>').join('')||emptyRow('patients',7,'patient')}
 function renderAppointments(){let q=($('appointmentSearch')?.value||'').toLowerCase();$('appointmentRows').innerHTML=db.appointments.filter(a=>(patientName(a.patient)+' '+a.dept).toLowerCase().includes(q)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).map(a=>'<tr><td>'+esc(a.date)+'</td><td>'+esc(a.time)+'</td><td>'+esc(patientName(a.patient))+'</td><td>'+esc(a.dept)+'</td><td>'+esc(a.clinician)+'</td><td>'+pill(a.status)+'</td><td><button class="btn" onclick="advanceAppointment(\''+a.id+'\')">Update</button></td></tr>').join('')||emptyRow('appointments',7,'appointment')}
-function renderEncounters(){$('encounterRows').innerHTML=db.encounters.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(patientName(e.patient))+'</td><td>'+esc(e.clinician)+'</td><td>'+esc(e.type)+'</td><td>'+esc(e.notes)+'</td></tr>').join('')||emptyRow('encounters',5,'encounter')}
+function renderEncounters(){$('encounterRows').innerHTML=db.encounters.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(patientName(e.patient))+'</td><td>'+esc(e.clinician)+'</td><td>'+pill(e.type)+'</td><td>'+esc(e.notes)+'</td><td>'+(e.type==='OPEN'?'<button class="btn" onclick="signEncounter(\''+e.id+'\')">Review & sign</button>':'<span class="muted small">Locked record</span>')+'</td></tr>').join('')||emptyRow('encounters',6,'encounter')}
 function renderAdmissions(){let occ=db.beds.filter(b=>b.occupied).length;$('totalBeds').textContent=moduleError('beds')?'—':db.beds.length;$('occupiedBeds').textContent=moduleError('beds')?'—':occ;$('availableBeds').textContent=moduleError('beds')?'—':db.beds.length-occ;$('admissionCount').textContent=moduleError('admissions')?'—':db.admissions.filter(a=>a.status==='ADMITTED').length;$('admissionRows').innerHTML=db.admissions.map(a=>'<tr><td>'+esc(patientName(a.patient))+'</td><td>'+esc(a.ward)+'</td><td>'+esc(a.bed)+'</td><td>'+esc(a.date)+'</td><td>'+esc(a.reason)+'</td><td>'+pill(a.status)+'</td></tr>').join('')||emptyRow('admissions',6,'admission')}
 function labActions(order){const specimen=db.labSpecimens.find(s=>s.order===order.id);if(!specimen)return '<button class="btn" onclick="updateLab(\''+order.id+'\')">Collect specimen</button>';const pending=order.tests.find(t=>!db.labResults.some(r=>r.order_test===t.id));if(pending)return '<button class="btn" onclick="enterLabResult(\''+order.id+'\')">Enter result</button>';const unverified=db.labResults.find(r=>order.tests.some(t=>t.id===r.order_test)&&r.status!=='VERIFIED');if(unverified)return '<button class="btn" onclick="verifyLabResult(\''+unverified.id+'\')">Verify result</button>';return '<span class="pill good">Verified</span>'}
 function renderLabs(){let q=($('labSearch')?.value||'').toLowerCase();$('labRows').innerHTML=db.labs.filter(l=>(patientName(l.patient)+' '+l.test).toLowerCase().includes(q)).map(l=>'<tr><td>'+esc(l.id)+'</td><td>'+esc(patientName(l.patient))+'</td><td>'+esc(l.test)+'</td><td>'+esc(l.date)+'</td><td>'+pill(l.priority)+'</td><td>'+pill(l.status)+'</td><td>'+labActions(l)+'</td></tr>').join('')||emptyRow('labs',7,'laboratory order')}
@@ -330,6 +330,12 @@ function openEncounterModal(){
   await apiRequest('/api/v1/clinical/encounters/',{method:'POST',body:JSON.stringify(d)});
   await loadApiData();
  });
+}
+async function signEncounter(id){
+ if(!apiSession)return alert('Sign in to the facility server before signing a clinical encounter.');
+ if(!confirm('Confirm that you have reviewed this encounter and are ready to sign it? Signed encounters are locked against ordinary edits.'))return;
+ try{await apiRequest('/api/v1/clinical/encounters/'+id+'/sign/',{method:'POST',body:'{}'});await loadApiData();alert('Encounter signed and audit-recorded by the server.');}
+ catch(error){alert('Encounter was not signed: '+error.message);}
 }
 function openAdmissionModal(){
  if(!apiSession)return alert('Sign in to the facility server before admitting a patient.');
