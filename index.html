@@ -223,6 +223,9 @@ async function loadApiData(){
  $('apiConnectBtn').textContent='Disconnect';
  $('sidebar').querySelector('.sidefoot').innerHTML='Connected facility<br>'+esc(apiSession.facility.name)+'<br>Live API data for patients, appointments, billing and staff.';
  
+installFreeTextAlternatives();
+renderAll();
+}
 /* Universal workspace print and download */
 
 function installFreeTextAlternatives(root=document){
@@ -267,8 +270,7 @@ function downloadClinicalReport(format){if(!document.querySelector('#reportPrevi
 function clearClinicalReport(){document.querySelectorAll('.report-fields input,.report-fields textarea').forEach(x=>x.value='');document.querySelectorAll('.report-fields select').forEach(x=>x.selectedIndex=0);['reportTemplate','reportSex','reportDepartment'].forEach(id=>{const e=document.getElementById(id);if(e)e.dispatchEvent(new Event('change'))});document.getElementById('reportPreview').innerHTML='<div class="muted small">Your document preview will appear here.</div>'}
 
 installFreeTextAlternatives();
-renderAll();
-}
+
 async function toggleApiConnection(){
  if(apiSession){apiSession=null;db=structuredClone(seed);$('environmentBadge').textContent='DEMO ENVIRONMENT';$('apiConnectBtn').textContent='Connect API';$('sidebar').querySelector('.sidefoot').innerHTML='Musawu demonstration environment<br>Version 0.1.0 · Synthetic data only';renderAll();return;}
  const base=(prompt('Enter the backend API base URL (for example https://your-api.example.com):','')||'').trim().replace(/\/+$/,'');
