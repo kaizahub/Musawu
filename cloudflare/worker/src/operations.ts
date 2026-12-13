@@ -216,7 +216,7 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
 
   if(path==="/api/v1/inventory/items/"&&method==="POST"){
     const denied=await can("INVENTORY.MANAGE");if(denied)return denied;
-    const b=await read(req),name=str(b.name,160),sku=str(b.sku,80)||("SKU-"+Date.now()),unit=str(b.unit_of_measure,40)||"EACH";
+    const b=await read(req),name=str(b.name,160),sku=str(b.sku,80)||("SKU-"+Date.now()),unit=str(b.unit_of_measure,40)||str(b.base_unit,40)||"EACH";
     if(!name)return json({detail:"An inventory item name is required."},400);
     const id=uid();
     try{await env.DB.prepare("INSERT INTO inventory_items(id,tenant_id,facility_id,sku,name,item_type,category,unit_of_measure,reorder_level,track_lot,track_expiry,unit_cost_minor,selling_price_minor,active) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,1)")
