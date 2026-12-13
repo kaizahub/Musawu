@@ -98,7 +98,7 @@
  <div class="panel"><div class="toolbar"><input class="search" id="labSearch" placeholder="Search patient or test…" oninput="renderLabs()"></div><div class="tablewrap"><table><thead><tr><th>Order ID</th><th>Patient</th><th>Test</th><th>Ordered</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="labRows"></tbody></table></div></div>
 </section>
 <section class="section" id="page-pharmacy">
- <div class="pagehead"><div><div class="eyebrow">Medicines management</div><h1>Inventory & stock</h1><p class="sub">Facility inventory catalogue and batch-level stock balances.</p></div><button class="btn primary" onclick="openStockModal()">＋ Add inventory item</button></div>
+ <div class="pagehead"><div><div class="eyebrow">Medicines management</div><h1>Inventory & stock</h1><p class="sub">Facility inventory catalogue and batch-level stock balances.</p></div><div class="actions" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="openReceiveStockModal()">＋ Receive stock</button><button class="btn primary" onclick="openStockModal()">＋ Add inventory item</button></div></div>
  <div class="notice">Medication dispensing and stock movements must be recorded through authorised, audited pharmacy workflows. This screen will not simulate dispensing or alter stock locally.</div>
  <div class="panel"><div class="tablewrap"><table><thead><tr><th>Item</th><th>Category</th><th>Batch</th><th>Quantity</th><th>Reorder level</th><th>Stock status</th></tr></thead><tbody id="stockRows"></tbody></table></div></div>
 </section>
@@ -402,6 +402,17 @@ async function verifyLabResult(resultId){
  if(!confirm('Verify this laboratory result? The server will enforce independent verification.'))return;
  try{await apiRequest('/api/v1/laboratory/results/'+resultId+'/verify/',{method:'POST',body:'{}'});await loadApiData();alert('Laboratory result verification recorded.');}
  catch(error){alert('Verification failed: '+error.message);}
+}
+async function openReceiveStockModal(){
+ if(!apiSession)return alert('Sign in to the facility server before receiving stock.');
+ try{
+  const items=apiRows(await apiRequest('/api/v1/inventory/items/'));
+  if(!items.length)return alert('Create an inventory catalogue item first.');
+  openModal('Receive stock batch',[{name:'item_id',label:'Inventory item',required:true,options:items.map(x=>({value:x.id,label:x.name+' ('+(x.sku||'No SKU')+')'}))},{name:'batch_number',label:'Batch / lot number',required:true},{name:'expiry_date',label:'Expiry date',type:'date'},{name:'quantity',label:'Quantity received',type:'number',required:true,min:'0'},{name:'unit_cost',label:'Unit cost (UGX)',type:'number',required:true,min:'0'},{name:'location_name',label:'Store / location',placeholder:'Main Store'},{name:'reason',label:'Receipt note'}],async d=>{
+   await apiRequest('/api/v1/inventory/stock/receive/',{method:'POST',body:JSON.stringify(d)});
+   await loadApiData();
+  });
+ }catch(error){alert('Could not open stock receipt: '+error.message);}
 }
 function openStockModal(){
  if(!apiSession)return alert('Sign in to the facility server before managing inventory.');
