@@ -153,7 +153,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if(path==="/api/v1/patients/" && method==="GET") {
     if (!(await requirePermission(env,session,"PATIENT.READ"))) return json({detail:"You do not have permission to view patient records."},403);
-    const rows=await env.DB.prepare(`SELECT id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status,created_at
+    const rows=await env.DB.prepare(`SELECT id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,sex_at_birth AS sex_at_registration,phone,email,blood_group,status,created_at
       FROM patients WHERE tenant_id=? AND facility_id=? ORDER BY created_at DESC LIMIT 500`).bind(session.tenantId,session.facilityId).all();
     return json(rows.results);
   }
