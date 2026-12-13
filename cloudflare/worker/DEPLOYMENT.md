@@ -33,23 +33,23 @@ npm install
 
 The repository already contains the D1 database UUID in `wrangler.toml`; do not replace it unless your Cloudflare account shows a different database.
 
-## 3. Apply migrations
+## 3. Preserve the existing D1 schema
 
-After verifying the database and backing up any existing data, run:
+The current `musawu-db` database has already been populated, and the platform-control tables have been created and checked manually. **Do not run `npm run db:migrate:remote` against this database.** The checked-in migration files are for provisioning a new, empty D1 database. Replaying their `CREATE TABLE` and index statements against the existing database can fail because the objects already exist.
 
-```powershell
-npm run db:migrate:remote
-```
-
-This applies the existing hospital schema and the additive `0002_platform_control_plane.sql` migration. The new migration creates a separate platform identity/session/role system and branding metadata. It does not repurpose hospital users as platform administrators.
-
-Verify that these tables exist in D1:
+Use the D1 Console only for read-only verification during this deployment:
 
 ```sql
-SELECT name FROM sqlite_master WHERE type='table'
+SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;
+SELECT COUNT(*) AS tenant_count FROM tenants;
+SELECT COUNT(*) AS user_count FROM users;
+SELECT name FROM sqlite_master
+WHERE type='table'
 AND name IN ('platform_users','platform_sessions','platform_roles','platform_permissions','platform_audit_events','tenant_branding')
 ORDER BY name;
 ```
+
+Do not drop, recreate, or reset existing tables to make deployment succeed. Take a D1 backup before any future schema changes. For a separate new environment with an empty database, review and apply migrations as a separate, deliberate setup operation.
 
 ## 4. Configure the one-time setup secret and deploy
 
