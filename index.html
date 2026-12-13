@@ -467,24 +467,18 @@ function openStaffModal(){
 }
 function saveFacility(){alert('Facility details are managed by an authorised administrator on the facility server.');}
 async function exportData(){
- if(apiSession){
-  const dataset=(prompt('Choose report dataset: patients, invoices or staff','patients')||'').trim().toLowerCase();
-  if(!['patients','invoices','staff'].includes(dataset))return;
-  const format=(prompt('Choose file format: pdf, docx or xlsx','xlsx')||'').trim().toLowerCase();
-  if(!['pdf','docx','xlsx'].includes(format))return;
-  const download=()=>fetch(apiSession.baseUrl+'/api/v1/exports/'+dataset+'/?format='+format,{headers:{Authorization:'Bearer '+apiSession.access,'X-Facility-ID':apiSession.facility.id}});
-  try{
-   let response=await download();
-   if(response.status===401){await apiRequest('/api/v1/facilities/');response=await download();}
-   if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.detail||'Export failed. Check your report permissions.');}
-   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download='musawu-'+dataset+'-'+new Date().toISOString().slice(0,10)+'.'+format;
-   document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
-  }catch(error){alert(error.message);}
-  return;
- }
- alert('Connect to the facility server to export authorised records. No browser-stored export exists.');
+ if(!apiSession)return alert('Sign in to the facility server before exporting records.');
+ const dataset=(prompt('Choose report dataset: patients, invoices or staff','patients')||'').trim().toLowerCase();
+ if(!['patients','invoices','staff'].includes(dataset))return;
+ try{
+  const response=await fetch(apiSession.baseUrl+'/api/v1/exports/'+dataset+'/?format=csv',{headers:{Authorization:'Bearer '+apiSession.access,'X-Facility-ID':apiSession.facility.id}});
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.detail||'Export failed. Check your report permissions.');}
+  const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='musawu-'+dataset+'-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+ }catch(error){alert(error.message);}
 }
+
 renderAll();
 </script>
 </body></html>
