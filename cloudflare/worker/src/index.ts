@@ -1,4 +1,5 @@
 import { handlePlatform } from "./platform-control";
+import { handleOperations } from "./operations";
 
 export interface Env {
   DB: D1Database;
@@ -70,7 +71,14 @@ async function audit(env: Env, session: Session, action: string, type: string, r
 }
 const PERMISSIONS = [
   ["PATIENT.READ","patients","Read patient records"],["PATIENT.CREATE","patients","Register patients"],["PATIENT.UPDATE","patients","Update patient records"],
-  ["APPOINTMENT.READ","appointments","Read appointments"],["CLINICAL.READ","clinical","Read clinical records"],["FACILITY.MANAGE","facility","Manage facility settings"],["USER.MANAGE","identity","Manage facility users"],["AUDIT.VIEW","audit","View audit events"]
+  ["APPOINTMENT.READ","appointments","Read appointments"],["APPOINTMENT.CREATE","appointments","Create appointments"],["APPOINTMENT.UPDATE","appointments","Update appointment status"],
+  ["CLINICAL.READ","clinical","Read clinical records"],["CLINICAL.CREATE","clinical","Create clinical encounters"],["CLINICAL.SIGN","clinical","Sign clinical encounters"],
+  ["INPATIENT.READ","inpatient","View admissions and beds"],["INPATIENT.CREATE","inpatient","Admit patients"],
+  ["LAB.READ","laboratory","View laboratory orders and results"],["LAB.CREATE","laboratory","Create laboratory orders and collect specimens"],["LAB.RESULT","laboratory","Enter laboratory results"],["LAB.VERIFY","laboratory","Verify laboratory results"],
+  ["INVENTORY.READ","inventory","View inventory and stock"],["INVENTORY.MANAGE","inventory","Manage inventory items"],
+  ["BILLING.READ","billing","View invoices and payments"],["BILLING.CREATE","billing","Create invoices and record payments"],
+  ["HR.READ","human_resources","View staff profiles"],["HR.MANAGE","human_resources","Manage staff profiles"],
+  ["FACILITY.MANAGE","facility","Manage facility settings"],["USER.MANAGE","identity","Manage facility users"],["AUDIT.VIEW","audit","View audit events"]
 ];
 async function bootstrap(request: Request, env: Env) {
   if (!env.BOOTSTRAP_KEY || request.headers.get("X-Bootstrap-Key") !== env.BOOTSTRAP_KEY) return json({ detail: "Bootstrap is not authorised." }, 403);
@@ -120,8 +128,15 @@ async function route(request: Request, env: Env): Promise<Response> {
   const url=new URL(request.url), path=url.pathname, method=request.method.toUpperCase();
   if (method==="OPTIONS") return new Response(null,{status:204});
   if (path==="/api/v1/health/" && method==="GET") {
-    try { const row=await env.DB.prepare("SELECT 1 AS ok").first<{ok:number}>(); const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tenants'").first(); return json({status:row?.ok===1&&!!schema?"ok":"degraded",service:"musawu-cloudflare-api",database:!!schema?"connected":"schema_missing",timestamp:now()}); }
-    catch { return json({status:"unavailable",service:"musawu-cloudflare-api",database:"unavailable"},503); }
+    try {
+      const row=await env.DB.prepare("SELECT 1 AS ok").first<{ok:number}>();
+      const core=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('tenants','users','patients','sessions','memberships','roles','platform_users','platform_sessions')").first<{count:number}>();
+      const operational=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('beds','lab_specimens','staff_members')").first<{count:number}>();
+      const prescription=await env.DB.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('inventory_items') WHERE name='requires_prescription'").first<{count:number}>();
+      const ready=row?.ok===1 && Number(core?.count||0)===8;
+      const operationsReady=Number(operational?.count||0)===3 && Number(prescription?.count||0)===1;
+      return json({status:ready?"ok":"degraded",service:"musawu-cloudflare-api",database:ready?"connected":"core_schema_missing",operations_schema:operationsReady?"ready":"migration_required",core_tables_available:Number(core?.count||0),operational_tables_available:Number(operational?.count||0),timestamp:now()},ready?200:503);
+    } catch { return json({status:"unavailable",service:"musawu-cloudflare-api",database:"unavailable"},503); }
   }
   if (path==="/api/v1/setup/bootstrap/" && method==="POST") return bootstrap(request,env);
   if (path==="/api/v1/auth/token/" && method==="POST") return login(request,env);
@@ -135,6 +150,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if(!session) return json({detail:"Authentication required."},401);
   const requestedFacility=request.headers.get("X-Facility-ID");
   if(requestedFacility && requestedFacility!==session.facilityId) return json({detail:"Facility access denied."},403);
+  const operationsResponse = await handleOperations(request, env, session);
+  if (operationsResponse) return operationsResponse;
   if(path==="/api/v1/facilities/" && method==="GET") {
     const rows=await env.DB.prepare(`SELECT f.id,f.name,f.facility_type,t.id AS tenant_id,t.name AS tenant_name,m.role_id
       FROM memberships m JOIN facilities f ON f.id=m.facility_id JOIN tenants t ON t.id=m.tenant_id
@@ -143,7 +160,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if(path==="/api/v1/patients/" && method==="GET") {
     if (!(await requirePermission(env,session,"PATIENT.READ"))) return json({detail:"You do not have permission to view patient records."},403);
-    const rows=await env.DB.prepare(`SELECT id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status,created_at
+    const rows=await env.DB.prepare(`SELECT id,patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,sex_at_birth AS sex_at_registration,phone,email,blood_group,status,created_at
       FROM patients WHERE tenant_id=? AND facility_id=? ORDER BY created_at DESC LIMIT 500`).bind(session.tenantId,session.facilityId).all();
     return json(rows.results);
   }

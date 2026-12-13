@@ -23,6 +23,22 @@ jobs:
       - name: Install Worker dependencies
         working-directory: cloudflare/worker
         run: npm install
+      - name: Validate D1 migrations on SQLite
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          for migration in sorted(Path("cloudflare/migrations").glob("*.sql")):
+              db.executescript(migration.read_text(encoding="utf-8"))
+              print(f"Applied {migration}")
+          required = {"beds", "lab_specimens", "staff_members"}
+          actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          assert required.issubset(actual), f"Missing operational tables: {required - actual}"
+          columns = {row[1] for row in db.execute("PRAGMA table_info(inventory_items)")}
+          assert "requires_prescription" in columns, "Inventory prescription flag is missing"
+          print("D1 migrations are valid and operational tables are present.")
+          PY
       - name: Check TypeScript
         working-directory: cloudflare/worker
         run: npm run typecheck
