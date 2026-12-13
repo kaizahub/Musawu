@@ -216,7 +216,7 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
 
   if(path==="/api/v1/inventory/items/"&&method==="GET"){
     const denied=await can("INVENTORY.READ");if(denied)return denied;
-    const rows=await env.DB.prepare("SELECT id,sku,name,item_type,category,unit_of_measure,reorder_level,unit_cost_minor,selling_price_minor FROM inventory_items WHERE tenant_id=? AND facility_id=? AND active=1 ORDER BY name").bind(...scoped(s)).all();
+    const rows=await env.DB.prepare("SELECT id,sku,name,item_type,category,unit_of_measure,reorder_level,unit_cost_minor,selling_price_minor,requires_prescription FROM inventory_items WHERE tenant_id=? AND facility_id=? AND active=1 ORDER BY name").bind(...scoped(s)).all();
     return json(rows.results);
   }
   if(path==="/api/v1/inventory/items/"&&method==="POST"){
@@ -224,8 +224,8 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     const b=await read(req),name=str(b.name,160),sku=str(b.sku,80)||("SKU-"+Date.now()),unit=str(b.unit_of_measure,40)||str(b.base_unit,40)||"EACH";
     if(!name)return json({detail:"An inventory item name is required."},400);
     const id=uid();
-    try{await env.DB.prepare("INSERT INTO inventory_items(id,tenant_id,facility_id,sku,name,item_type,category,unit_of_measure,reorder_level,track_lot,track_expiry,unit_cost_minor,selling_price_minor,active) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,1)")
-      .bind(id,s.tenantId,s.facilityId,sku,name,str(b.item_type,40)||str(b.category,40)||"SUPPLY",str(b.category,80)||null,unit,number(b.reorder_level),Math.round(number(b.unit_cost)*100),Math.round(number(b.selling_price)*100)).run();}
+    try{await env.DB.prepare("INSERT INTO inventory_items(id,tenant_id,facility_id,sku,name,item_type,category,unit_of_measure,reorder_level,track_lot,track_expiry,unit_cost_minor,selling_price_minor,active,requires_prescription) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,1,?)")
+      .bind(id,s.tenantId,s.facilityId,sku,name,str(b.item_type,40)||str(b.category,40)||"SUPPLY",str(b.category,80)||null,unit,number(b.reorder_level),Math.round(number(b.unit_cost)*100),Math.round(number(b.selling_price)*100),(b.requires_prescription===true||b.requires_prescription==='true')?1:0).run();}
     catch{return json({detail:"Inventory item could not be saved. Check that its SKU is unique."},409);}
     await audit(env,s,"INVENTORY.ITEM_CREATED","inventory_item",id,req);
     return json({id,sku,name,category:str(b.category,80),reorder_level:number(b.reorder_level),active:true},201);
