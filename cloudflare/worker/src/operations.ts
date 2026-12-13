@@ -339,7 +339,7 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
       const result=await env.DB.prepare("SELECT s.employee_number,s.given_name,s.family_name,s.designation,d.name AS department,s.email,s.phone,s.professional_registration,s.employment_status FROM staff_members s LEFT JOIN departments d ON d.id=s.department_id AND d.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.facility_id=? ORDER BY s.family_name,s.given_name").bind(...scoped(s)).all<Record<string,unknown>>();
       rows=result.results;
     }
-    const cell=(value:unknown)=>'"'+String(value??"").replace(/"/g,'""')+'"';
+    const cell=(value:unknown)=>{const raw=String(value??"");const safe=/^[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
     const csv=[headers.map(cell).join(","),...rows.map(row=>Object.values(row).map(cell).join(","))].join("\r\n");
     await audit(env,s,"REPORT.CSV_EXPORTED",dataset,dataset,req);
     return new Response("\uFEFF"+csv,{status:200,headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="musawu-'+dataset+'-'+new Date().toISOString().slice(0,10)+'.csv"',"cache-control":"no-store"}});
