@@ -38,3 +38,4 @@ Other modules deliberately return HTTP 501 until their D1 workflows, permissions
 - Every patient read/write is scoped to the authenticated tenant and facility.
 - CORS requires exact origins configured in Worker variables.
 - This is an implementation foundation, not a clinical production release. Add MFA, login throttling/lockout, session rotation, full permission enforcement, CSRF protections for cookie auth, complete module workflows, backup/restore drills and security review before live patient care.
+Git Builds connected for musawu-api.
