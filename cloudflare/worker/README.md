@@ -59,6 +59,6 @@ The additive migration `../migrations/0003_operational_workflows.sql` creates th
 npm run db:apply-ops
 ```
 
-Do not run this migration twice if its tables and indexes already exist. Deployment itself does not run database migrations. Configure beds and laboratory test catalogue records using the facility setup forms before using admissions and laboratory ordering; the application does not invent clinical catalogue data. The inventory workspace also supports recording stock receipts into a facility store.
+Do not run this migration twice if its tables and indexes already exist. Deployment itself does not run database migrations. Configure beds and laboratory test catalogue records using the facility setup forms before using admissions and laboratory ordering; the application does not invent clinical catalogue data. The inventory workspace also supports recording stock receipts into a facility store. Permission-checked CSV exports are available for patients, invoices and staff; use the workspace Print page for PDF output.
 
 The new API routes are not a declaration of clinical readiness. Validate each workflow and permission against a non-production D1 database before any real patient use.
