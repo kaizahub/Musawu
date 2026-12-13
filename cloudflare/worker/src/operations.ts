@@ -214,6 +214,11 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     return json({success:true,status:"VERIFIED"});
   }
 
+  if(path==="/api/v1/inventory/items/"&&method==="GET"){
+    const denied=await can("INVENTORY.READ");if(denied)return denied;
+    const rows=await env.DB.prepare("SELECT id,sku,name,item_type,category,unit_of_measure,reorder_level,unit_cost_minor,selling_price_minor FROM inventory_items WHERE tenant_id=? AND facility_id=? AND active=1 ORDER BY name").bind(...scoped(s)).all();
+    return json(rows.results);
+  }
   if(path==="/api/v1/inventory/items/"&&method==="POST"){
     const denied=await can("INVENTORY.MANAGE");if(denied)return denied;
     const b=await read(req),name=str(b.name,160),sku=str(b.sku,80)||("SKU-"+Date.now()),unit=str(b.unit_of_measure,40)||str(b.base_unit,40)||"EACH";
@@ -225,9 +230,25 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     await audit(env,s,"INVENTORY.ITEM_CREATED","inventory_item",id,req);
     return json({id,sku,name,category:str(b.category,80),reorder_level:number(b.reorder_level),active:true},201);
   }
+  if(path==="/api/v1/inventory/stock/receive/"&&method==="POST"){
+    const denied=await can("INVENTORY.MANAGE");if(denied)return denied;
+    const b=await read(req),item=str(b.item_id,80),batch=str(b.batch_number,80)||("BATCH-"+Date.now()),qty=number(b.quantity),cost=Math.round(number(b.unit_cost)*100),locationName=str(b.location_name,100)||"Main Store";
+    if(!item||qty<=0||cost<0)return json({detail:"Inventory item, positive received quantity and valid unit cost are required."},400);
+    const valid=await env.DB.prepare("SELECT id FROM inventory_items WHERE id=? AND tenant_id=? AND facility_id=? AND active=1").bind(item,...scoped(s)).first();
+    if(!valid)return json({detail:"Inventory item not found."},404);
+    let location=await env.DB.prepare("SELECT id FROM stock_locations WHERE tenant_id=? AND facility_id=? AND name=? AND active=1").bind(s.tenantId,s.facilityId,locationName).first<{id:string}>();
+    if(!location){const locationId=uid();await env.DB.prepare("INSERT INTO stock_locations(id,tenant_id,facility_id,name,location_type,active) VALUES(?,?,?,?,'STORE',1)").bind(locationId,s.tenantId,s.facilityId,locationName).run();location={id:locationId};}
+    const id=uid(),t=now();
+    try{await env.DB.batch([
+      env.DB.prepare("INSERT INTO stock_batches(id,tenant_id,facility_id,item_id,location_id,batch_number,expiry_date,quantity_received,quantity_on_hand,unit_cost_minor,received_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,'AVAILABLE')").bind(id,s.tenantId,s.facilityId,item,location.id,batch,str(b.expiry_date,10)||null,qty,qty,cost,t),
+      env.DB.prepare("INSERT INTO stock_movements(id,tenant_id,facility_id,item_id,batch_id,to_location_id,movement_type,quantity,unit_cost_minor,reason,performed_by,occurred_at) VALUES(?,?,?,?,?,?,'RECEIPT',?,?,?, ?,?)").bind(uid(),s.tenantId,s.facilityId,item,id,location.id,qty,cost,str(b.reason,300)||"Initial stock receipt",s.userId,t)
+    ]);}catch{return json({detail:"Stock receipt failed. Check the batch number and location."},409);}
+    await audit(env,s,"INVENTORY.STOCK_RECEIVED","stock_batch",id,req);
+    return json({id,item_id:item,batch_number:batch,quantity:qty,unit_cost:cost/100,location:locationName,received_at:t},201);
+  }
   if(path==="/api/v1/inventory/stock/"&&method==="GET"){
     const denied=await can("INVENTORY.READ");if(denied)return denied;
-    const rows=await env.DB.prepare("SELECT i.id AS item_id,i.name AS item,i.category,i.reorder_level,COALESCE(SUM(b.quantity_on_hand),0) AS quantity,MIN(b.batch_number) AS batch_number,CASE WHEN COALESCE(SUM(b.quantity_on_hand),0)<=i.reorder_level THEN 1 ELSE 0 END AS reorder_alert FROM inventory_items i LEFT JOIN stock_batches b ON b.item_id=i.id AND b.tenant_id=i.tenant_id AND b.facility_id=i.facility_id AND b.status='ACTIVE' WHERE i.tenant_id=? AND i.facility_id=? AND i.active=1 GROUP BY i.id ORDER BY i.name").bind(...scoped(s)).all();
+    const rows=await env.DB.prepare("SELECT i.id AS item_id,i.name AS item,i.category,i.reorder_level,COALESCE(SUM(b.quantity_on_hand),0) AS quantity,MIN(b.batch_number) AS batch_number,CASE WHEN COALESCE(SUM(b.quantity_on_hand),0)<=i.reorder_level THEN 1 ELSE 0 END AS reorder_alert FROM inventory_items i LEFT JOIN stock_batches b ON b.item_id=i.id AND b.tenant_id=i.tenant_id AND b.facility_id=i.facility_id AND b.status='AVAILABLE' WHERE i.tenant_id=? AND i.facility_id=? AND i.active=1 GROUP BY i.id ORDER BY i.name").bind(...scoped(s)).all();
     return json(rows.results);
   }
 
