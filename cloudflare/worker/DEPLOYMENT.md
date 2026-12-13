@@ -53,7 +53,7 @@ Do not drop, recreate, or reset existing tables to make deployment succeed. Take
 
 ## 4. Apply the additive operational migration
 
-The facility API requires three additive tables for beds, specimen collection and staff profiles. First take a D1 backup and verify the existing tables. Then, from `cloudflare/worker`, apply only the new migration:
+The facility API requires additive schema changes for beds, specimen collection, staff profiles and the inventory prescription flag. First take a D1 backup and verify the existing tables. Then, from `cloudflare/worker`, apply only the new migration:
 
 ```powershell
 npm run db:apply-ops
