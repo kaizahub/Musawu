@@ -88,6 +88,16 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     return json({success:true,status:"SIGNED"});
   }
 
+  if(path==="/api/v1/inpatient/beds/"&&method==="POST"){
+    const denied=await can("INPATIENT.CREATE");if(denied)return denied;
+    const b=await read(req),ward=str(b.ward_name,100),bed=str(b.bed_number,50);
+    if(!ward||!bed)return json({detail:"Ward name and bed number are required."},400);
+    const id=uid(),t=now();
+    try{await env.DB.prepare("INSERT INTO beds(id,tenant_id,facility_id,ward_name,bed_number,status,created_at,updated_at) VALUES(?,?,?,?,?,'AVAILABLE',?,?)").bind(id,s.tenantId,s.facilityId,ward,bed,t,t).run();}
+    catch{return json({detail:"Bed could not be saved. Check whether the ward and bed number already exist."},409);}
+    await audit(env,s,"INPATIENT.BED_CREATED","bed",id,req);
+    return json({id,ward_name:ward,bed_number:bed,status:"AVAILABLE"},201);
+  }
   if(path==="/api/v1/inpatient/beds/"&&method==="GET"){
     const denied=await can("INPATIENT.READ");if(denied)return denied;
     const rows=await env.DB.prepare("SELECT id,ward_name,bed_number,status FROM beds WHERE tenant_id=? AND facility_id=? ORDER BY ward_name,bed_number").bind(...scoped(s)).all();
@@ -117,6 +127,17 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     return json({id,patient,admission_number:admissionNumber,ward_name:bed.ward_name,bed_number:bed.bed_number,admitted_at:t,status:"ADMITTED"},201);
   }
 
+  if(path==="/api/v1/laboratory/tests/"&&method==="POST"){
+    const denied=await can("LAB.CREATE");if(denied)return denied;
+    const b=await read(req),code=str(b.code,40).toUpperCase(),name=str(b.name,160);
+    if(!code||!name)return json({detail:"Test code and name are required."},400);
+    const id=uid();
+    try{await env.DB.prepare("INSERT INTO lab_test_catalog(id,tenant_id,facility_id,code,name,specimen_type,unit,reference_range,price_minor,active) VALUES(?,?,?,?,?,?,?,?,?,1)")
+      .bind(id,s.tenantId,s.facilityId,code,name,str(b.specimen_type,80)||null,str(b.unit,40)||null,str(b.reference_range,120)||null,Math.round(number(b.price)*100)).run();}
+    catch{return json({detail:"Laboratory test could not be saved. The test code may already exist."},409);}
+    await audit(env,s,"LAB.TEST_CREATED","lab_test",id,req);
+    return json({id,code,name,specimen_type:str(b.specimen_type,80),unit:str(b.unit,40),reference_range:str(b.reference_range,120)},201);
+  }
   if(path==="/api/v1/laboratory/tests/"&&method==="GET"){
     const denied=await can("LAB.READ");if(denied)return denied;
     const rows=await env.DB.prepare("SELECT id,code,name,specimen_type,unit,reference_range,price_minor FROM lab_test_catalog WHERE tenant_id=? AND facility_id=? AND active=1 ORDER BY name").bind(...scoped(s)).all();
@@ -199,7 +220,7 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     if(!name)return json({detail:"An inventory item name is required."},400);
     const id=uid();
     try{await env.DB.prepare("INSERT INTO inventory_items(id,tenant_id,facility_id,sku,name,item_type,category,unit_of_measure,reorder_level,track_lot,track_expiry,unit_cost_minor,selling_price_minor,active) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,1)")
-      .bind(id,s.tenantId,s.facilityId,sku,name,str(b.item_type,40)||"SUPPLY",str(b.category,80)||null,unit,number(b.reorder_level),Math.round(number(b.unit_cost)*100),Math.round(number(b.selling_price)*100)).run();}
+      .bind(id,s.tenantId,s.facilityId,sku,name,str(b.item_type,40)||str(b.category,40)||"SUPPLY",str(b.category,80)||null,unit,number(b.reorder_level),Math.round(number(b.unit_cost)*100),Math.round(number(b.selling_price)*100)).run();}
     catch{return json({detail:"Inventory item could not be saved. Check that its SKU is unique."},409);}
     await audit(env,s,"INVENTORY.ITEM_CREATED","inventory_item",id,req);
     return json({id,sku,name,category:str(b.category,80),reorder_level:number(b.reorder_level),active:true},201);
