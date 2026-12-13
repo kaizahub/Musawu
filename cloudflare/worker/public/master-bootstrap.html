@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Musawu — One-time Master Setup</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f4f6f9}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,520px);background:#fff;border:1px solid #e2e7ef;border-radius:16px;padding:28px;box-shadow:0 12px 35px #15233b12}
+h1{font-size:1.45rem;margin:0 0 8px}p{color:#536078;line-height:1.5}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input{width:100%;padding:12px;border:1px solid #cbd3df;border-radius:8px;font:inherit}
+button{margin-top:20px;width:100%;padding:13px;border:0;border-radius:8px;background:#173e73;color:#fff;font:600 1rem system-ui;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#result{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:16px;padding:12px;border-radius:8px;background:#f1f4f8;display:none}
+.warning{font-size:.9rem;background:#fff8e8;padding:12px;border-radius:8px;color:#76520b}
+</style>
+</head>
+<body>
+<main>
+<h1>Initialize Master Super Admin</h1>
+<p>One-time setup for the Musawu platform owner. Use this page only on your own trusted computer.</p>
+<p class="warning">The bootstrap key and password are sent directly to this Musawu Worker over HTTPS. They are not saved by this page. After successful setup, remove the BOOTSTRAP_KEY secret and remove this temporary page from the repository.</p>
+<form id="setup">
+<label for="key">Temporary BOOTSTRAP_KEY</label>
+<input id="key" type="password" autocomplete="off" required>
+<label for="name">Full name</label>
+<input id="name" type="text" autocomplete="name" required>
+<label for="email">Email address</label>
+<input id="email" type="email" autocomplete="email" required>
+<label for="password">Master password (at least 14 characters)</label>
+<input id="password" type="password" minlength="14" autocomplete="new-password" required>
+<label for="confirm">Confirm master password</label>
+<input id="confirm" type="password" minlength="14" autocomplete="new-password" required>
+<button id="submit" type="submit">Create Master Super Admin</button>
+</form>
+<div id="result" role="status" aria-live="polite"></div>
+</main>
+<script>
+const form=document.getElementById('setup');
+const result=document.getElementById('result');
+const button=document.getElementById('submit');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const key=document.getElementById('key').value;
+ const password=document.getElementById('password').value;
+ const confirm=document.getElementById('confirm').value;
+ if(password!==confirm){result.style.display='block';result.textContent='The passwords do not match.';return;}
+ if(password.length<14){result.style.display='block';result.textContent='Use a password of at least 14 characters.';return;}
+ button.disabled=true;result.style.display='block';result.textContent='Submitting securely…';
+ try{
+  const response=await fetch('/api/v1/platform/bootstrap/',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-Bootstrap-Key':key},
+   body:JSON.stringify({email:document.getElementById('email').value.trim(),full_name:document.getElementById('name').value.trim(),password})
+  });
+  const data=await response.json().catch(()=>({detail:'The server returned an unreadable response.'}));
+  if(response.ok){
+   result.textContent='Master Super Admin created successfully. Remove the BOOTSTRAP_KEY secret in Cloudflare now, then remove this temporary setup page from the repository. You can sign in at /master.html.';
+   form.reset();
+  }else{
+   result.textContent='Setup failed ('+response.status+'): '+(data.detail||data.error||JSON.stringify(data));
+  }
+ }catch(error){
+  result.textContent='Could not reach the API. Check the Worker deployment and try again. No credentials have been saved by this page.';
+ }finally{button.disabled=false;}
+});
+</script>
+</body>
+</html>
