@@ -198,7 +198,7 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     const denied=await can("LAB.RESULT");if(denied)return denied;
     const b=await read(req),line=str(b.order_test,80),value=str(b.result_value,500),unit=str(b.unit,60),range=str(b.reference_range,120);
     if(!line||!value)return json({detail:"A laboratory order test and result value are required."},400);
-    const orderLine=await env.DB.prepare("SELECT id FROM lab_order_lines WHERE id=? AND tenant_id=?").bind(line,s.tenantId).first();
+    const orderLine=await env.DB.prepare("SELECT l.id FROM lab_order_lines l JOIN lab_orders o ON o.id=l.order_id WHERE l.id=? AND l.tenant_id=? AND o.tenant_id=? AND o.facility_id=?").bind(line,s.tenantId,s.tenantId,s.facilityId).first();
     if(!orderLine)return json({detail:"Laboratory test line not found."},404);
     const id=uid(),t=now();
     await env.DB.prepare("INSERT INTO lab_results(id,tenant_id,facility_id,order_line_id,result_value,unit,reference_range,entered_by,entered_at,status) VALUES(?,?,?,?,?,?,?,?,?,'DRAFT')").bind(id,s.tenantId,s.facilityId,line,value,unit||null,range||null,s.userId,t).run();
