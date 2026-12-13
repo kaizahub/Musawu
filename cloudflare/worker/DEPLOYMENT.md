@@ -2,6 +2,8 @@
 
 Musawu uses one Cloudflare Worker origin for the public site, hospital workspace, Master Super Admin portal and API. No API URL is entered into the application.
 
+**Important:** open the URL assigned to the `musawu-api` Worker after deployment. That Worker serves the frontend assets and `/api/*` routes from the same origin. A separate older static-only Worker named `musawu` does not automatically gain the API or D1 bindings; do not use its URL as the application entry point unless it has been explicitly configured to forward requests to `musawu-api`.
+
 ## Current application routes
 
 - `/` — public Musawu landing page.
