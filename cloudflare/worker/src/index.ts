@@ -1,4 +1,5 @@
 import { handlePlatform } from "./platform-control";
+import { handleOperations } from "./operations";
 
 export interface Env {
   DB: D1Database;
@@ -70,7 +71,14 @@ async function audit(env: Env, session: Session, action: string, type: string, r
 }
 const PERMISSIONS = [
   ["PATIENT.READ","patients","Read patient records"],["PATIENT.CREATE","patients","Register patients"],["PATIENT.UPDATE","patients","Update patient records"],
-  ["APPOINTMENT.READ","appointments","Read appointments"],["CLINICAL.READ","clinical","Read clinical records"],["FACILITY.MANAGE","facility","Manage facility settings"],["USER.MANAGE","identity","Manage facility users"],["AUDIT.VIEW","audit","View audit events"]
+  ["APPOINTMENT.READ","appointments","Read appointments"],["APPOINTMENT.CREATE","appointments","Create appointments"],["APPOINTMENT.UPDATE","appointments","Update appointment status"],
+  ["CLINICAL.READ","clinical","Read clinical records"],["CLINICAL.CREATE","clinical","Create clinical encounters"],["CLINICAL.SIGN","clinical","Sign clinical encounters"],
+  ["INPATIENT.READ","inpatient","View admissions and beds"],["INPATIENT.CREATE","inpatient","Admit patients"],
+  ["LAB.READ","laboratory","View laboratory orders and results"],["LAB.CREATE","laboratory","Create laboratory orders and collect specimens"],["LAB.RESULT","laboratory","Enter laboratory results"],["LAB.VERIFY","laboratory","Verify laboratory results"],
+  ["INVENTORY.READ","inventory","View inventory and stock"],["INVENTORY.MANAGE","inventory","Manage inventory items"],
+  ["BILLING.READ","billing","View invoices and payments"],["BILLING.CREATE","billing","Create invoices and record payments"],
+  ["HR.READ","human_resources","View staff profiles"],["HR.MANAGE","human_resources","Manage staff profiles"],
+  ["FACILITY.MANAGE","facility","Manage facility settings"],["USER.MANAGE","identity","Manage facility users"],["AUDIT.VIEW","audit","View audit events"]
 ];
 async function bootstrap(request: Request, env: Env) {
   if (!env.BOOTSTRAP_KEY || request.headers.get("X-Bootstrap-Key") !== env.BOOTSTRAP_KEY) return json({ detail: "Bootstrap is not authorised." }, 403);
@@ -135,6 +143,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if(!session) return json({detail:"Authentication required."},401);
   const requestedFacility=request.headers.get("X-Facility-ID");
   if(requestedFacility && requestedFacility!==session.facilityId) return json({detail:"Facility access denied."},403);
+  const operationsResponse = await handleOperations(request, env, session);
+  if (operationsResponse) return operationsResponse;
   if(path==="/api/v1/facilities/" && method==="GET") {
     const rows=await env.DB.prepare(`SELECT f.id,f.name,f.facility_type,t.id AS tenant_id,t.name AS tenant_name,m.role_id
       FROM memberships m JOIN facilities f ON f.id=m.facility_id JOIN tenants t ON t.id=m.tenant_id
