@@ -128,8 +128,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   const url=new URL(request.url), path=url.pathname, method=request.method.toUpperCase();
   if (method==="OPTIONS") return new Response(null,{status:204});
   if (path==="/api/v1/health/" && method==="GET") {
-    try { const row=await env.DB.prepare("SELECT 1 AS ok").first<{ok:number}>(); const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tenants'").first(); return json({status:row?.ok===1&&!!schema?"ok":"degraded",service:"musawu-cloudflare-api",database:!!schema?"connected":"schema_missing",timestamp:now()}); }
-    catch { return json({status:"unavailable",service:"musawu-cloudflare-api",database:"unavailable"},503); }
+    try {
+      const row=await env.DB.prepare("SELECT 1 AS ok").first<{ok:number}>();
+      const schema=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('tenants','users','patients','beds','lab_specimens','staff_members','platform_users','platform_sessions')").first<{count:number}>();
+      const ready=row?.ok===1 && Number(schema?.count||0)===8;
+      return json({status:ready?"ok":"degraded",service:"musawu-cloudflare-api",database:ready?"connected":"required_schema_missing",required_tables:8,available_tables:Number(schema?.count||0),timestamp:now()},ready?200:503);
+    } catch { return json({status:"unavailable",service:"musawu-cloudflare-api",database:"unavailable"},503); }
   }
   if (path==="/api/v1/setup/bootstrap/" && method==="POST") return bootstrap(request,env);
   if (path==="/api/v1/auth/token/" && method==="POST") return login(request,env);
