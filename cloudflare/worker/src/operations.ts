@@ -319,5 +319,30 @@ export async function handleOperations(req: Request, env: Env, s: FacilitySessio
     return json({id,employee_number:employee,given_name:given,family_name:family,designation,department,employment_status:"ACTIVE"},201);
   }
 
+  const exportMatch=path.match(/^\/api\/v1\/exports\/(patients|invoices|staff)\/$/);
+  if(exportMatch&&method==="GET"){
+    const dataset=exportMatch[1],format=new URL(req.url).searchParams.get("format")||"csv";
+    if(format!=="csv")return json({detail:"This Cloudflare export endpoint currently supports CSV. Use Print page to save a PDF."},400);
+    const permission=dataset==="patients"?"PATIENT.READ":dataset==="invoices"?"BILLING.READ":"HR.READ";
+    const denied=await can(permission);if(denied)return denied;
+    let headers:string[],rows:Record<string,unknown>[];
+    if(dataset==="patients"){
+      headers=["Patient number","Given name","Middle name","Family name","Date of birth","Sex","Phone","Email","Blood group","Status"];
+      const result=await env.DB.prepare("SELECT patient_number,given_name,middle_name,family_name,date_of_birth,sex_at_birth,phone,email,blood_group,status FROM patients WHERE tenant_id=? AND facility_id=? ORDER BY created_at DESC").bind(...scoped(s)).all<Record<string,unknown>>();
+      rows=result.results;
+    }else if(dataset==="invoices"){
+      headers=["Invoice number","Patient","Status","Subtotal UGX","Paid UGX","Balance UGX","Created at"];
+      const result=await env.DB.prepare("SELECT i.invoice_number,COALESCE(p.given_name || ' ' || p.family_name,'') AS patient,i.status,i.subtotal_minor/100.0 AS subtotal_ugx,i.amount_paid_minor/100.0 AS paid_ugx,i.balance_minor/100.0 AS balance_ugx,i.created_at FROM invoices i LEFT JOIN patients p ON p.id=i.patient_id AND p.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.facility_id=? ORDER BY i.created_at DESC").bind(...scoped(s)).all<Record<string,unknown>>();
+      rows=result.results;
+    }else{
+      headers=["Employee number","Given name","Family name","Designation","Department","Email","Phone","Professional registration","Employment status"];
+      const result=await env.DB.prepare("SELECT s.employee_number,s.given_name,s.family_name,s.designation,d.name AS department,s.email,s.phone,s.professional_registration,s.employment_status FROM staff_members s LEFT JOIN departments d ON d.id=s.department_id AND d.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.facility_id=? ORDER BY s.family_name,s.given_name").bind(...scoped(s)).all<Record<string,unknown>>();
+      rows=result.results;
+    }
+    const cell=(value:unknown)=>'"'+String(value??"").replace(/"/g,'""')+'"';
+    const csv=[headers.map(cell).join(","),...rows.map(row=>Object.values(row).map(cell).join(","))].join("\r\n");
+    await audit(env,s,"REPORT.CSV_EXPORTED",dataset,dataset,req);
+    return new Response("\uFEFF"+csv,{status:200,headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="musawu-'+dataset+'-'+new Date().toISOString().slice(0,10)+'.csv"',"cache-control":"no-store"}});
+  }
   return null;
 }
