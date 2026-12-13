@@ -130,9 +130,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path==="/api/v1/health/" && method==="GET") {
     try {
       const row=await env.DB.prepare("SELECT 1 AS ok").first<{ok:number}>();
-      const schema=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('tenants','users','patients','beds','lab_specimens','staff_members','platform_users','platform_sessions')").first<{count:number}>();
-      const ready=row?.ok===1 && Number(schema?.count||0)===8;
-      return json({status:ready?"ok":"degraded",service:"musawu-cloudflare-api",database:ready?"connected":"required_schema_missing",required_tables:8,available_tables:Number(schema?.count||0),timestamp:now()},ready?200:503);
+      const core=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('tenants','users','patients','sessions','memberships','roles','platform_users','platform_sessions')").first<{count:number}>();
+      const operational=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name IN ('beds','lab_specimens','staff_members')").first<{count:number}>();
+      const prescription=await env.DB.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('inventory_items') WHERE name='requires_prescription'").first<{count:number}>();
+      const ready=row?.ok===1 && Number(core?.count||0)===8;
+      const operationsReady=Number(operational?.count||0)===3 && Number(prescription?.count||0)===1;
+      return json({status:ready?"ok":"degraded",service:"musawu-cloudflare-api",database:ready?"connected":"core_schema_missing",operations_schema:operationsReady?"ready":"migration_required",core_tables_available:Number(core?.count||0),operational_tables_available:Number(operational?.count||0),timestamp:now()},ready?200:503);
     } catch { return json({status:"unavailable",service:"musawu-cloudflare-api",database:"unavailable"},503); }
   }
   if (path==="/api/v1/setup/bootstrap/" && method==="POST") return bootstrap(request,env);
