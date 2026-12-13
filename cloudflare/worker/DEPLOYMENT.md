@@ -51,7 +51,17 @@ ORDER BY name;
 
 Do not drop, recreate, or reset existing tables to make deployment succeed. Take a D1 backup before any future schema changes. For a separate new environment with an empty database, review and apply migrations as a separate, deliberate setup operation.
 
-## 4. Configure the one-time setup secret and deploy
+## 4. Apply the additive operational migration
+
+The facility API requires three additive tables for beds, specimen collection and staff profiles. First take a D1 backup and verify the existing tables. Then, from `cloudflare/worker`, apply only the new migration:
+
+```powershell
+npm run db:apply-ops
+```
+
+This command applies `0003_operational_workflows.sql` only. Do not replay `0001` or `0002`, and do not drop or recreate existing tables. If the three new tables and indexes are already present, do not run the migration again.
+
+## 5. Configure the one-time setup secret and deploy
 
 Generate a strong random bootstrap secret locally and store it as a Cloudflare Worker secret:
 
@@ -67,7 +77,7 @@ npm run deploy
 
 The deployment sync script now copies the existing hospital interface to `facility.html`; it does not overwrite the new public landing page. Wrangler prints the Worker URL.
 
-## 5. Initialize the Master Super Admin once
+## 6. Initialize the Master Super Admin once
 
 Use a unique email and a password of at least 14 characters. Keep the bootstrap secret private. Example PowerShell (replace the sample values):
 
@@ -93,7 +103,7 @@ npx wrangler secret delete BOOTSTRAP_KEY
 
 Do not use the old `/api/v1/setup/bootstrap/` endpoint to create your platform owner. That legacy endpoint provisions a tenant owner, not a Master Super Admin.
 
-## 6. Open the dashboards
+## 7. Open the dashboards
 
 Open your Worker URL:
 
