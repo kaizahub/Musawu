@@ -47,3 +47,18 @@ Do not use the legacy `/api/v1/setup/bootstrap/` endpoint to create the platform
 - Hospital sign-in, facility listing and limited patient directory/registration endpoints.
 
 Other clinical and operational modules are not yet fully implemented. This repository is an active development foundation, not a clinically validated production hospital system. Do not use real patient records until the remaining workflows, authorization, privacy, security, backup/restore and clinical governance release gates have been completed and independently tested.
+
+
+## Facility API integration added
+
+The Cloudflare Worker now routes the existing facility interface to D1-backed workflows for appointments, encounter creation/signing, admissions, bed lookup, laboratory orders/specimens/results, inventory item creation and stock lookup, itemised invoices, invoice issuing, payments, and staff profiles. These operations use tenant/facility-scoped queries and permission checks, and write audit events for significant changes.
+
+The additive migration `../migrations/0003_operational_workflows.sql` creates the missing `beds`, `lab_specimens`, and `staff_members` tables and adds the corresponding permissions to existing `TENANT_OWNER` roles. It does not drop or recreate existing tables. After taking a D1 backup and verifying the current schema, apply only this new migration from `cloudflare/worker` with:
+
+```powershell
+npm run db:apply-ops
+```
+
+Do not run this migration twice if its tables and indexes already exist. Deployment itself does not run database migrations. Configure bed records and laboratory test catalogue records before using admissions and laboratory ordering; the application does not invent clinical catalogue data.
+
+The new API routes are not a declaration of clinical readiness. Validate each workflow and permission against a non-production D1 database before any real patient use.
