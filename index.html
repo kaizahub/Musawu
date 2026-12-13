@@ -89,12 +89,12 @@
  <div class="panel"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Clinician</th><th>Status</th><th>Notes summary</th><th>Action</th></tr></thead><tbody id="encounterRows"></tbody></table></div></div>
 </section>
 <section class="section" id="page-admissions">
- <div class="pagehead"><div><div class="eyebrow">Inpatient services</div><h1>Admissions & beds</h1><p class="sub">Track bed occupancy and inpatient admissions.</p></div><button class="btn primary" onclick="openAdmissionModal()">＋ Admit patient</button></div>
+ <div class="pagehead"><div><div class="eyebrow">Inpatient services</div><h1>Admissions & beds</h1><p class="sub">Track bed occupancy and inpatient admissions.</p></div><div class="actions" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="openBedModal()">＋ Add bed</button><button class="btn primary" onclick="openAdmissionModal()">＋ Admit patient</button></div></div>
  <div class="grid stats"><div class="stat"><div class="stathead">Total beds</div><div class="statnum" id="totalBeds">—</div></div><div class="stat"><div class="stathead">Occupied</div><div class="statnum" id="occupiedBeds">—</div></div><div class="stat"><div class="stathead">Available</div><div class="statnum" id="availableBeds">—</div></div><div class="stat"><div class="stathead">Admissions</div><div class="statnum" id="admissionCount">—</div></div></div>
  <div class="panel"><div class="tablewrap"><table><thead><tr><th>Patient</th><th>Ward</th><th>Bed</th><th>Admitted</th><th>Reason</th><th>Status</th></tr></thead><tbody id="admissionRows"></tbody></table></div></div>
 </section>
 <section class="section" id="page-laboratory">
- <div class="pagehead"><div><div class="eyebrow">Diagnostics operations</div><h1>Laboratory</h1><p class="sub">Order tracking and result documentation.</p></div><button class="btn primary" onclick="openLabModal()">＋ New lab order</button></div>
+ <div class="pagehead"><div><div class="eyebrow">Diagnostics operations</div><h1>Laboratory</h1><p class="sub">Order tracking and result documentation.</p></div><div class="actions" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="openLabTestModal()">＋ Add test</button><button class="btn primary" onclick="openLabModal()">＋ New lab order</button></div></div>
  <div class="panel"><div class="toolbar"><input class="search" id="labSearch" placeholder="Search patient or test…" oninput="renderLabs()"></div><div class="tablewrap"><table><thead><tr><th>Order ID</th><th>Patient</th><th>Test</th><th>Ordered</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="labRows"></tbody></table></div></div>
 </section>
 <section class="section" id="page-pharmacy">
@@ -345,6 +345,20 @@ async function signEncounter(id){
  if(!confirm('Confirm that you have reviewed this encounter and are ready to sign it? Signed encounters are locked against ordinary edits.'))return;
  try{await apiRequest('/api/v1/clinical/encounters/'+id+'/sign/',{method:'POST',body:'{}'});await loadApiData();alert('Encounter signed and audit-recorded by the server.');}
  catch(error){alert('Encounter was not signed: '+error.message);}
+}
+function openBedModal(){
+ if(!apiSession)return alert('Sign in to the facility server before configuring beds.');
+ openModal('Add ward bed',[{name:'ward_name',label:'Ward name',required:true},{name:'bed_number',label:'Bed number / code',required:true}],async d=>{
+  await apiRequest('/api/v1/inpatient/beds/',{method:'POST',body:JSON.stringify(d)});
+  await loadApiData();
+ });
+}
+function openLabTestModal(){
+ if(!apiSession)return alert('Sign in to the facility server before configuring the laboratory catalogue.');
+ openModal('Add laboratory test',[{name:'code',label:'Test code',required:true},{name:'name',label:'Test name',required:true},{name:'specimen_type',label:'Specimen type'},{name:'unit',label:'Unit'},{name:'reference_range',label:'Reference range'},{name:'price',label:'Price (UGX)',type:'number',min:'0'}],async d=>{
+  await apiRequest('/api/v1/laboratory/tests/',{method:'POST',body:JSON.stringify(d)});
+  await loadApiData();
+ });
 }
 function openAdmissionModal(){
  if(!apiSession)return alert('Sign in to the facility server before admitting a patient.');
