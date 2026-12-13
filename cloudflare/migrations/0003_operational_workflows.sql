@@ -2,6 +2,8 @@ PRAGMA foreign_keys = ON;
 
 -- Additive operational tables missing from the original Cloudflare schema.
 -- Safe for an existing D1 database: no existing tables or records are dropped.
+ALTER TABLE inventory_items ADD COLUMN requires_prescription INTEGER NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS beds (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
